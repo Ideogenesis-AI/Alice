@@ -181,6 +181,15 @@ u = \frac{\mathrm{Tr}[\rho H]}{L \, \mathrm{Tr}[\rho]}
 at each step, free of discretization error; it is off by default so that the
 cooling pays for nothing it does not need.
 
+Setting `Options.obs_2beta` reads the thermodynamics at \(2\beta\) off
+\(\rho(\beta)\) instead, through its Choi image: \(\rho(\beta)\) as a
+super-MPS over the doubled physical space, whose squared norm is
+\(\mathrm{Tr}[\rho^\dagger \rho] = Z(2\beta)\). The energy and its variance
+follow from \(\mathrm{Tr}[\rho^\dagger H \rho]\) and
+\(\mathrm{Tr}[\rho^\dagger H^2 \rho]\), so \(c_V(2\beta)\) needs no finite
+difference at all. These columns reach twice the coldest \(\beta\) the run
+cooled to, from a state whose bond dimension is that of the warmer one.
+
 ## See Also
 
 - [tgtrg.run](run.md) — full parameter reference.
