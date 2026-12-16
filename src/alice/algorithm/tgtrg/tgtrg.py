@@ -52,21 +52,27 @@ automatically from `thermal.ckpt` in `opts.checkpoint_dir`:
     resumed = tgtrg.Artifact.load(ckpt_dir / 'tgtrg.ckpt')
     summary, artifact = tgtrg.run(resumed, H, opts)
 
-Two cooling schedules
----------------------
-`Options.grid` selects one, never both:
+Three cooling schedules
+-----------------------
+`Options.grid` selects one per run:
 
 - `'exp'`: `β_k = 2^k τ₀`, each step evolving by `τ = β_k`. This is the
   stage the paper starts with, and it reaches a given β in logarithmically
   many steps.
 - `'lin'`: a constant step `τ = Options.tau` from wherever the handed-in
   `Artifact` sits.
+- `'custom'`: one step per entry of `Options.taus`, in order. The list
+  describes a single phase ending at `n_steps`, so it starts at step
+  `n_steps - len(taus)`; a resumed phase picks up the entry it stopped at,
+  and its recorded increments are checked against the list.
 
-Stacking them is a continuation, not a third mode: cool with `'exp'` to the
-crossover, then call `run()` again with the final `Artifact` and `'lin'`
-options. `n_steps` is the absolute stop index in both modes, so the step
-counter and the β/log Z history run continuously across the phases, and
-`Summary.taus` records the increment each entry was reached with.
+Stacking them is a continuation, not a further mode: cool with `'exp'` to
+the crossover, then call `run()` again with the final `Artifact` and
+`'lin'` or `'custom'` options. `n_steps` is the absolute stop index in every
+mode, so the step counter and the β/log Z history run continuously across
+the phases, and `Summary.taus` records the increment each entry was reached
+with. A custom phase of 20 steps after an exponential phase ending at step
+13 therefore takes `n_steps = 33`.
 
 Choosing a scheme
 -----------------
@@ -172,6 +178,8 @@ _GRID_ALIASES: dict[str, str] = {
     'lin': 'lin',
     'linear': 'lin',
     'uniform': 'lin',
+    'custom': 'custom',
+    'list': 'custom',
 }
 
 
@@ -214,7 +222,7 @@ def _resolve_grid(alias: str) -> str:
     Returns
     -------
     str
-        Canonical grid name (`'exp'` or `'lin'`).
+        Canonical grid name (`'exp'`, `'lin'`, or `'custom'`).
 
     Raises
     ------
@@ -263,22 +271,28 @@ class Options(AlgorithmOptions):
           extra step: the rank moves, weight is discarded, and the fixed
           tangent space `'1s'` splits exactly is rebuilt at every bond.
     grid:
-        β-grid mode, `'exp'` / `'exponential'` or `'lin'` / `'linear'`. One
-        per run, never both; stacking the two is a continuation (see the
-        module docstring).
+        β-grid mode: `'exp'` / `'exponential'`, `'lin'` / `'linear'`, or
+        `'custom'` / `'list'`. One per run; stacking them is a continuation
+        (see the module docstring).
     tau_0:
         Inverse temperature of the initial Taylor state, ≈ 2⁻¹². Small
         enough that the Taylor expansion converges. On the exponential grid
         it also fixes the whole grid, `β_k = 2^k τ₀`.
     tau:
-        Step size for `grid='lin'`, ignored on the exponential grid, where
-        the step is `β_k` itself.
+        Step size for `grid='lin'`, ignored on the other grids.
+    taus:
+        Step sizes of a `grid='custom'` phase, one per step and in order,
+        ignored on the other grids. The phase ends at `n_steps` and so
+        starts at step `n_steps - len(taus)`: step `k` uses
+        `taus[k - (n_steps - len(taus)) - 1]`. Anchoring on the end keeps a
+        resumed phase on the list entry it stopped at.
     n_steps:
         Absolute step index to stop at, counted from the Taylor state — not
         a number of additional steps to perform. On the exponential grid the
         final inverse temperature is `β_max = 2^n_steps τ₀`, and the default
         stops at `β = 2`, where the handover to a linear phase belongs (see
-        the module docstring on step size).
+        the module docstring on step size). On the custom grid it is the
+        end of the phase `taus` describes.
     taylor_order:
         Truncation order of the Taylor series for `ρ(τ₀) = e^{-τ₀ H}`. Used
         only by the caller that builds the initial state; recorded here so a
@@ -376,6 +390,7 @@ class Options(AlgorithmOptions):
     grid: str = 'exp'
     tau_0: float = 2 ** -12
     tau: float = 0.1
+    taus: Optional[List[float]] = None
     n_steps: int = 13
     taylor_order: int = 10
     order: int = 2
@@ -408,6 +423,22 @@ class Options(AlgorithmOptions):
             )
         if self.n_steps < 0:
             raise ValueError(f"n_steps must be >= 0, got {self.n_steps}")
+        if self.grid == 'custom':
+            if not self.taus:
+                raise ValueError("a custom grid needs a non-empty list of taus")
+            self.taus = [float(t) for t in self.taus]
+            bad = [t for t in self.taus if not t > 0.0]
+            if bad:
+                raise ValueError(
+                    f"taus must all be positive on a custom grid, got {bad[0]}"
+                )
+            if len(self.taus) > self.n_steps:
+                raise ValueError(
+                    f"a custom phase of {len(self.taus)} taus cannot end at "
+                    f"n_steps = {self.n_steps}: it would start before the "
+                    "Taylor state; set n_steps to the step the phase ends at, "
+                    "its starting step plus len(taus)"
+                )
         if self.taylor_order < 1:
             raise ValueError(f"taylor_order must be >= 1, got {self.taylor_order}")
         if self.krylov_dim < 1:
@@ -661,6 +692,37 @@ class Artifact(AlgorithmSummary):
 # The β grid
 # ---------------------------------------------------------------------------
 
+def _custom_start(opts: Options) -> int:
+    """Return the step a custom phase starts at, anchored on its end."""
+    return opts.n_steps - len(opts.taus)
+
+
+def _check_custom_history(history: _History, state: Artifact, opts: Options) -> None:
+    """Check that a resumed custom phase took the steps its list prescribes.
+
+    The phase is anchored on `n_steps`, so a list or an `n_steps` belonging
+    to a different phase would silently pick up the wrong entries. The steps
+    already taken are the evidence: their recorded increments have to be the
+    head of the list.
+
+    Raises
+    ------
+    ValueError
+        If a recorded increment within the phase differs from the list.
+    """
+    start = _custom_start(opts)
+    done = state.step - start
+    recorded = history.taus[start + 1:state.step + 1]
+    for k, (got, want) in enumerate(zip(recorded, opts.taus[:done])):
+        if not math.isclose(got, want, rel_tol=1e-9):
+            raise ValueError(
+                f"step {start + k + 1} was taken with τ = {got:.6g}, but the "
+                f"custom phase starting at step {start} prescribes τ = "
+                f"{want:.6g} there; the taus or n_steps belong to a different "
+                "phase"
+            )
+
+
 def _build_grid(state: Artifact, opts: Options) -> List[Tuple[float, float]]:
     """Build the `(beta, tau)` pairs for the steps this call will perform.
 
@@ -683,8 +745,26 @@ def _build_grid(state: Artifact, opts: Options) -> List[Tuple[float, float]]:
     ValueError
         If `opts.grid == 'exp'` and `state.beta` is not `2^state.step τ₀`,
         which would make the doubling grid inconsistent with the state it
-        starts from.
+        starts from, or if `opts.grid == 'custom'` and the state sits before
+        the step the custom phase starts at.
     """
+    if opts.grid == 'custom':
+        start = _custom_start(opts)
+        if state.step < start:
+            raise ValueError(
+                f"the custom phase of {len(opts.taus)} taus ending at step "
+                f"{opts.n_steps} starts at step {start}, but the given state is "
+                f"at step {state.step}; n_steps counts from the Taylor state, so "
+                f"a phase continuing this state ends at n_steps = "
+                f"{state.step + len(opts.taus)}"
+            )
+        grid = []
+        beta = state.beta
+        for tau in opts.taus[state.step - start:]:
+            beta = beta + tau
+            grid.append((beta, tau))
+        return grid
+
     if opts.grid == 'exp':
         expected = opts.tau_0 * 2 ** state.step
         if not math.isclose(state.beta, expected, rel_tol=1e-9):
@@ -1098,7 +1178,8 @@ def _warn_on_large_steps(grid: List[Tuple[float, float]]) -> None:
             "the schedule contains a step of τ = %.6g, past the soft limit of "
             "%.6g: the backward bond update amplifies by exp(τ ΔE/2), and once "
             "that exceeds the float64 resolution it amplifies roundoff along "
-            "with it. Consider handing over to grid='lin' with a smaller τ; "
+            "with it. Consider handing over to grid='lin' or 'custom' with "
+            "smaller steps; "
             "the Krylov diagnostics will not flag this. The limit is on "
             "(τ/2) ΔE < 36, so a wide spectrum needs a smaller τ than this.",
             largest, _TAU_SOFT_LIMIT,
@@ -1282,6 +1363,9 @@ def run(
     logger.info("  initial tau_0     : %.6g", opts.tau_0)
     if opts.grid == 'lin':
         logger.info("  linear tau        : %.6g", opts.tau)
+    elif opts.grid == 'custom':
+        logger.info("  custom taus       : %d step(s) from step %d, τ in [%.6g, %.6g]",
+                    len(opts.taus), _custom_start(opts), min(opts.taus), max(opts.taus))
     logger.info("  cooling steps     : %d", opts.n_steps)
     if state.step > 0:
         logger.info("  resuming at step  : %d  (%d step(s) remaining)",
@@ -1340,6 +1424,8 @@ def run(
         logger.info("  β = %.6g,  log Z = %+.8g", state.beta, lz)
     else:
         history = _resume_history(state, _ckpt, opts)
+        if opts.grid == 'custom':
+            _check_custom_history(history, state, opts)
         logger.info("  resuming from step %d / %d  (β = %.6g,  log Z = %+.8g)",
                     state.step, opts.n_steps, history.betas[-1], history.log_z[-1])
 
