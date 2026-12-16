@@ -88,9 +88,27 @@ class TestOptions:
     @pytest.mark.parametrize('alias,expected', [
         ('exp', 'exp'), ('exponential', 'exp'), ('doubling', 'exp'),
         ('lin', 'lin'), ('linear', 'lin'), ('UNIFORM', 'lin'),
+        ('custom', 'custom'), ('LIST', 'custom'),
     ])
     def test_grid_aliases(self, alias, expected):
-        assert Options(grid=alias).grid == expected
+        assert Options(grid=alias, taus=[0.1]).grid == expected
+
+    @pytest.mark.parametrize('taus', [None, []])
+    def test_custom_grid_needs_taus(self, taus):
+        with pytest.raises(ValueError, match='non-empty list of taus'):
+            Options(grid='custom', taus=taus)
+
+    @pytest.mark.parametrize('bad', [0.0, -0.1])
+    def test_custom_grid_rejects_non_positive_taus(self, bad):
+        with pytest.raises(ValueError, match='positive'):
+            Options(grid='custom', taus=[0.1, bad], n_steps=4)
+
+    def test_custom_phase_cannot_start_before_the_taylor_state(self):
+        with pytest.raises(ValueError, match='before the Taylor state'):
+            Options(grid='custom', taus=[0.1] * 5, n_steps=4)
+
+    def test_taus_are_ignored_on_other_grids(self):
+        assert Options(grid='lin', taus=[-1.0]).taus == [-1.0]
 
     def test_unknown_scheme_is_rejected(self):
         with pytest.raises(ValueError, match='scheme'):
@@ -130,6 +148,13 @@ class TestOptions:
         opts = Options(scheme='1sp', grid='lin', tau=0.05, n_steps=8, order=1,
                        max_bond=64, expand_k=8, expand_alpha=8, krylov_dim=12,
                        obs_exact=True, save_artifacts_every=2)
+        path = tmp_path / 'tgtrg.toml'
+        opts.to_toml(path, section='tgtrg')
+        assert Options.load_toml(path, section='tgtrg') == opts
+
+    def test_toml_roundtrip_of_a_custom_schedule(self, tmp_path):
+        opts = Options(grid='custom', taus=[0.05, 0.1, 0.2, 0.4], n_steps=17,
+                       obs_2beta=True)
         path = tmp_path / 'tgtrg.toml'
         opts.to_toml(path, section='tgtrg')
         assert Options.load_toml(path, section='tgtrg') == opts
@@ -175,6 +200,22 @@ class TestGrid:
         grid = _build_grid(self._state(3.0, 2),
                            Options(grid='lin', tau_0=1.0, tau=1.0, n_steps=3))
         assert grid == [(4.0, 1.0)]
+
+    def test_custom_grid_follows_the_list(self):
+        grid = _build_grid(self._state(1.0, 2),
+                           Options(grid='custom', taus=[0.5, 0.25, 1.0], n_steps=5))
+        assert grid == [(1.5, 0.5), (1.75, 0.25), (2.75, 1.0)]
+
+    def test_custom_grid_resumes_mid_phase(self):
+        """The phase is anchored on `n_steps`, so a later state skips the head."""
+        grid = _build_grid(self._state(1.75, 4),
+                           Options(grid='custom', taus=[0.5, 0.25, 1.0], n_steps=5))
+        assert grid == [(2.75, 1.0)]
+
+    def test_custom_grid_rejects_a_state_before_the_phase(self):
+        with pytest.raises(ValueError, match='n_steps = 4'):
+            _build_grid(self._state(1.0, 1),
+                        Options(grid='custom', taus=[0.5, 0.25, 1.0], n_steps=5))
 
 
 # ---------------------------------------------------------------------------
@@ -554,6 +595,65 @@ class TestStackedSchedule:
             assert u == pytest.approx(reference(beta), rel=1e-7)
         # The energy from the grid is continuous across the boundary.
         assert cold.energies[8] == pytest.approx(cold.exact_energies[8], abs=5e-2)
+
+    def test_custom_phase_continues_the_exponential_one(self, start, tmp_path):
+        """A custom list picks up where the doubling stopped, one history."""
+        _, mpo, exact_log_z = start
+        taus = [0.1, 0.2, 0.4, 0.3]
+
+        hot, mid = _cool(start, tmp_path, n_steps=6)
+        cold, final = run(mid, mpo, Options(
+            grid='custom', taus=taus, n_steps=6 + len(taus),
+            checkpoint_dir=str(tmp_path), save_artifacts=False))
+
+        assert final.step == 10
+        assert cold.betas[:7] == pytest.approx(hot.betas)
+        assert cold.taus[7:] == pytest.approx(taus)
+        expected = [mid.beta + sum(taus[:k + 1]) for k in range(len(taus))]
+        assert cold.betas[7:] == pytest.approx(expected)
+        for beta, log_z in zip(cold.betas, cold.log_z):
+            assert log_z == pytest.approx(exact_log_z(beta), rel=1e-8)
+
+    def test_interrupted_custom_phase_resumes_on_its_list(self, start, tmp_path):
+        """Stopping a custom phase midway and resuming it changes nothing."""
+        _, mpo, _ = start
+        taus = [0.1, 0.2, 0.4, 0.3]
+        split, whole = tmp_path / 'split', tmp_path / 'whole'
+
+        _cool(start, split, n_steps=3)
+        _, mid = _cool(start, whole, n_steps=3)
+        mid_split = copy.deepcopy(mid)
+
+        direct, _ = run(mid, mpo, Options(
+            grid='custom', taus=taus, n_steps=7,
+            checkpoint_dir=str(whole), save_artifacts=False))
+
+        # The same phase, interrupted after two of its four steps: the first
+        # call stops early, the second carries the full list to its end.
+        _, partial = run(mid_split, mpo, Options(
+            grid='custom', taus=taus[:2], n_steps=5,
+            checkpoint_dir=str(split), save_artifacts=False))
+        resumed, final = run(partial, mpo, Options(
+            grid='custom', taus=taus, n_steps=7,
+            checkpoint_dir=str(split), save_artifacts=False))
+
+        assert final.step == 7
+        assert resumed.betas == pytest.approx(direct.betas)
+        assert resumed.taus == pytest.approx(direct.taus)
+        assert resumed.log_z == pytest.approx(direct.log_z, rel=1e-10)
+
+    def test_resume_rejects_a_list_from_another_phase(self, start, tmp_path):
+        """Recorded increments that disagree with the list are refused."""
+        _, mpo, _ = start
+        _, mid = _cool(start, tmp_path, n_steps=3)
+        _, partial = run(mid, mpo, Options(
+            grid='custom', taus=[0.1, 0.2], n_steps=5,
+            checkpoint_dir=str(tmp_path), save_artifacts=False))
+
+        with pytest.raises(ValueError, match='different phase'):
+            run(partial, mpo, Options(
+                grid='custom', taus=[0.3, 0.2, 0.4], n_steps=6,
+                checkpoint_dir=str(tmp_path), save_artifacts=False))
 
 
 # ---------------------------------------------------------------------------
