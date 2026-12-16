@@ -65,6 +65,15 @@ at a larger `max_bond`, by starting from `step_15.ckpt` with `n_steps=20`.
 Thermodynamic observables (log Z, f, u, c_V, S) are extracted at each
 cooling step using log-β finite differences, which give uniform accuracy
 across the exponentially spaced temperature grid.
+
+With `Options.obs_2beta`, each `ρ(β)` is also measured at `2β` through its
+Choi image, using `ρ(β)† ρ(β) = ρ(2β)`: log Z, and u and c_V from the
+energy and its variance, free of finite differences. The squaring never
+refers back to `H`, so the Hamiltonian is passed to `run()` only for this:
+
+    opts = xtrg.Options(tau_0=2 ** -12, n_steps=20, obs_2beta=True)
+    summary, artifact = xtrg.run(xtrg.Artifact(rho=rho0, beta=opts.tau_0, step=0),
+                                 opts, H)
 """
 
 from __future__ import annotations
@@ -79,6 +88,7 @@ from typing import Optional, Tuple
 
 from nicole import deserialize as _deserialize_tensor
 
+from alice.network import MPO, choi_log_norm, observe_choi
 from alice.network.thermal import NormalMPO
 
 from ..interface import AlgorithmOptions, AlgorithmSummary
@@ -247,6 +257,16 @@ class Options(AlgorithmOptions):
         First step index (inclusive) at which `step_XX.ckpt` files are
         written under `artifacts_dir` when `save_artifacts` is `True`.
         Must be `>= 0`.
+    obs_2beta:
+        If `True`, read the thermodynamics at `2β` off `ρ(β)` after every
+        step, through its Choi image: `log Z(2β) = log Tr[ρ† ρ]`, and the
+        energy and its variance from `Tr[ρ† H ρ]` and `Tr[ρ† H² ρ]`. Recorded
+        as `Summary.log_z_2beta`, `energies_2beta`, and
+        `specific_heats_2beta`. On the doubling grid `2β_n = β_{n+1}`, so the
+        columns sit on the next grid point and reach one doubling past
+        `β_max`. Requires the Hamiltonian to be passed to `run()`. Off by
+        default; the `H²` contraction scales as `D³`, below the `D⁴` of a
+        squaring step.
     """
 
     scheme: str = '2s'
@@ -266,6 +286,7 @@ class Options(AlgorithmOptions):
     artifacts_dir: Optional[str] = None
     save_artifacts: bool = True
     save_artifacts_since: int = 0
+    obs_2beta: bool = False
 
     def __post_init__(self) -> None:
         self.scheme = _resolve_scheme(self.scheme)
@@ -304,6 +325,17 @@ class Summary(AlgorithmSummary):
         differences.
     entropies:
         Entropy per site: S(β_n) = β_n (u(β_n) − f(β_n)).
+    log_z_2beta:
+        `log Z(2β_n) = log Tr[ρ(β_n)† ρ(β_n)]`, aligned with `betas` but
+        sitting at twice each entry. Recorded only when `Options.obs_2beta`
+        is enabled, and empty otherwise.
+    energies_2beta:
+        Internal energy per site at `2β_n`, `Tr[ρ† H ρ] / (Tr[ρ† ρ] L)`. Same
+        alignment and condition as `log_z_2beta`.
+    specific_heats_2beta:
+        Specific heat per site at `2β_n`, `(2β_n)² (⟨H²⟩ − ⟨H⟩²) / L` from
+        the energy variance on the Choi image. Same alignment and condition
+        as `log_z_2beta`.
     discarded_weights:
         Per-step discarded weight from the variational compression (2-site
         only; `0.0` entries for 1-site). Length equals the number of
@@ -322,6 +354,9 @@ class Summary(AlgorithmSummary):
     energies: list[float] = field(default_factory=list)
     specific_heats: list[float] = field(default_factory=list)
     entropies: list[float] = field(default_factory=list)
+    log_z_2beta: list[float] = field(default_factory=list)
+    energies_2beta: list[float] = field(default_factory=list)
+    specific_heats_2beta: list[float] = field(default_factory=list)
     discarded_weights: list[float] = field(default_factory=list)
     finished: bool = True
     n_steps: int = 0
@@ -342,6 +377,9 @@ class Summary(AlgorithmSummary):
             'energies': self.energies,
             'specific_heats': self.specific_heats,
             'entropies': self.entropies,
+            'log_z_2beta': self.log_z_2beta,
+            'energies_2beta': self.energies_2beta,
+            'specific_heats_2beta': self.specific_heats_2beta,
             'discarded_weights': self.discarded_weights,
             'finished': self.finished,
             'n_steps': self.n_steps,
@@ -381,6 +419,9 @@ class Summary(AlgorithmSummary):
             energies=list(data['energies']),
             specific_heats=list(data['specific_heats']),
             entropies=list(data['entropies']),
+            log_z_2beta=list(data.get('log_z_2beta', [])),
+            energies_2beta=list(data.get('energies_2beta', [])),
+            specific_heats_2beta=list(data.get('specific_heats_2beta', [])),
             discarded_weights=list(data.get('discarded_weights', [])),
             finished=bool(data.get('finished', True)),
             n_steps=int(data.get('n_steps', 0)),
@@ -493,6 +534,9 @@ class _History:
     def __init__(self) -> None:
         self.betas: list[float] = []
         self.log_z: list[float] = []
+        self.log_z_2beta: list[float] = []
+        self.energies_2beta: list[float] = []
+        self.specific_heats_2beta: list[float] = []
         self.discarded_weights: list[float] = []
 
     def summary(self, L: int, step: int, finished: bool) -> Summary:
@@ -508,6 +552,9 @@ class _History:
             energies=energies,
             specific_heats=specific_heats,
             entropies=entropies,
+            log_z_2beta=list(self.log_z_2beta),
+            energies_2beta=list(self.energies_2beta),
+            specific_heats_2beta=list(self.specific_heats_2beta),
             discarded_weights=list(self.discarded_weights),
             finished=finished,
             n_steps=step,
@@ -558,12 +605,13 @@ def _resume_history(state: Artifact, ckpt_dir: Path, opts: Options) -> _History:
         Resolved checkpoint directory holding `thermal.ckpt`.
     opts:
         Run options: `tau_0` is checked against the first β of the recovered
-        history.
+        history, and `obs_2beta` selects the optional columns to recover.
 
     Returns
     -------
     _History
-        History covering steps `0 … state.step`.
+        History covering steps `0 … state.step`. The optional columns the
+        options ask for are NaN-padded where the history lacks them.
 
     Raises
     ------
@@ -617,7 +665,33 @@ def _resume_history(state: Artifact, ckpt_dir: Path, opts: Options) -> _History:
     # produced β_1 … β_k.
     history.discarded_weights = list(past.discarded_weights[:k])
 
+    if opts.obs_2beta:
+        history.log_z_2beta = _recover_column(past.log_z_2beta, k, '2β log Z values')
+        history.energies_2beta = _recover_column(past.energies_2beta, k, '2β energies')
+        history.specific_heats_2beta = _recover_column(
+            past.specific_heats_2beta, k, '2β specific heats',
+        )
+
     return history
+
+
+def _recover_column(values: list[float], k: int, name: str) -> list[float]:
+    """Recover an optional per-β column for steps `0 … k`, padding with NaN.
+
+    An earlier run may have gone without the option that fills the column,
+    leaving nothing to recover for those steps. Pad, not refuse: the column
+    is a measurement on the side, and the run that wants it should still get
+    it from here on.
+    """
+    recovered = list(values[:k + 1])
+    if len(recovered) != k + 1:
+        logger.warning(
+            "thermal.ckpt holds %d %s for %d steps; the earlier entries were "
+            "not measured and are recorded as NaN",
+            len(recovered), name, k + 1,
+        )
+        recovered = [math.nan] * (k + 1 - len(recovered)) + recovered
+    return recovered
 
 
 # ---------------------------------------------------------------------------
@@ -831,6 +905,54 @@ def _compute_observables(
     return free_energies, energies, specific_heats, entropies
 
 
+def _measure_2beta(
+    rho: NormalMPO,
+    mpo: MPO,
+    beta: float,
+) -> Tuple[float, float, float]:
+    """Read `log Z`, `u` and `c_V` at `2β` off the Choi image of `ρ(β)`.
+
+    Parameters
+    ----------
+    rho:
+        Density matrix `ρ(β)`.
+    mpo:
+        Hamiltonian MPO.
+    beta:
+        Inverse temperature of `rho`.
+
+    Returns
+    -------
+    float
+        `log Z(2β) = log Tr[ρ† ρ]`.
+    float
+        Internal energy per site at `2β`.
+    float
+        Specific heat per site at `2β`, from the energy variance.
+    """
+    L = rho.L
+    energy = observe_choi(rho, mpo)
+    energy_sq = observe_choi(rho, mpo, mpo)
+    # c_V = β² (⟨H²⟩ − ⟨H⟩²) / L at the doubled inverse temperature.
+    specific_heat = (2.0 * beta) ** 2 * (energy_sq - energy * energy) / L
+    return choi_log_norm(rho), energy / L, specific_heat
+
+
+def _record_measurements(
+    history: _History,
+    rho: NormalMPO,
+    mpo: Optional[MPO],
+    beta: float,
+    opts: Options,
+) -> None:
+    """Append the optional per-β measurements the options ask for."""
+    if opts.obs_2beta:
+        log_z, u, c_v = _measure_2beta(rho, mpo, beta)
+        history.log_z_2beta.append(log_z)
+        history.energies_2beta.append(u)
+        history.specific_heats_2beta.append(c_v)
+
+
 # ---------------------------------------------------------------------------
 # Trace sign guard
 # ---------------------------------------------------------------------------
@@ -871,7 +993,11 @@ def _ensure_positive_trace(sign: float, beta: float) -> None:
 # Top-level entry point
 # ---------------------------------------------------------------------------
 
-def run(state: Artifact, opts: Optional[Options] = None) -> Tuple[Summary, Artifact]:
+def run(
+    state: Artifact,
+    opts: Optional[Options] = None,
+    mpo: Optional[MPO] = None,
+) -> Tuple[Summary, Artifact]:
     """Run XTRG starting from a given thermal density matrix state.
 
     Repeatedly squares `state.rho` using variational MPO-MPO compression to
@@ -902,6 +1028,9 @@ def run(state: Artifact, opts: Optional[Options] = None) -> Tuple[Summary, Artif
         XTRG run options. Defaults to `Options()` if `None`. `n_steps`
         counts cooling steps from τ₀, so it is the absolute step index to
         stop at — not a number of additional steps to perform.
+    mpo:
+        Hamiltonian MPO. The squaring never refers back to `H`, so it is
+        needed only for `opts.obs_2beta`, and ignored otherwise.
 
     Returns
     -------
@@ -914,7 +1043,8 @@ def run(state: Artifact, opts: Optional[Options] = None) -> Tuple[Summary, Artif
     Raises
     ------
     ValueError
-        If `opts.scheme` is not a recognized scheme, if `state.step` is past
+        If `opts.scheme` is not a recognized scheme, if `opts.obs_2beta` is
+        set without `mpo`, if `state.step` is past
         `opts.n_steps`, or if `state.step > 0` and the `thermal.ckpt` found
         in `opts.checkpoint_dir` is inconsistent with `state` — because it
         stops before `state.step`, because its β there disagrees with
@@ -932,6 +1062,11 @@ def run(state: Artifact, opts: Optional[Options] = None) -> Tuple[Summary, Artif
         raise NotImplementedError(
             f"XTRG scheme {opts.scheme!r} is recognized but not yet implemented; "
             f"implemented schemes are: {', '.join(sorted(_IMPLEMENTED_SCHEMES))}"
+        )
+    if opts.obs_2beta and mpo is None:
+        raise ValueError(
+            "obs_2beta measures the energy at 2β, which needs the Hamiltonian; "
+            "pass it to run() as `mpo`"
         )
 
     # `n_steps` counts doublings from τ₀, so a target behind the state would
@@ -991,6 +1126,7 @@ def run(state: Artifact, opts: Optional[Options] = None) -> Tuple[Summary, Artif
     logger.info("  sweeps / step     : %d", opts.n_sweeps)
     logger.info("  fit conv thresh   : %.2e  (relative)", opts.z_tol)
     logger.info("  taylor order      : %d", opts.taylor_order)
+    logger.info("  2β observables    : %s", opts.obs_2beta)
     if opts.scheme == '1sp':
         alpha_str = str(opts.expand_alpha) if opts.expand_alpha is not None else 'no compression'
         logger.info("  expand k          : %d", opts.expand_k)
@@ -1016,6 +1152,7 @@ def run(state: Artifact, opts: Optional[Options] = None) -> Tuple[Summary, Artif
         lz, sign = rho.log_trace()
         _ensure_positive_trace(sign, state.beta)
         history.log_z.append(lz)
+        _record_measurements(history, rho, mpo, state.beta, opts)
         logger.info("  β = %.6g,  log Z = %+.8g", state.beta, lz)
     else:
         # Resuming: the history up to `state.step` lives in thermal.ckpt,
@@ -1044,8 +1181,13 @@ def run(state: Artifact, opts: Optional[Options] = None) -> Tuple[Summary, Artif
             _ensure_positive_trace(sign, beta)
             history.log_z.append(lz)
             history.discarded_weights.append(dw)
+            _record_measurements(history, rho, mpo, beta, opts)
 
             logger.info("  β = %.6g,  log Z = %+.8g,  dw = %.4e", beta, lz, dw)
+            if opts.obs_2beta:
+                logger.info("  2β = %.6g,  log Z = %+.8g,  u = %+.8g,  c_V = %.8g",
+                            2.0 * beta, history.log_z_2beta[-1],
+                            history.energies_2beta[-1], history.specific_heats_2beta[-1])
 
             _save_thermal(history.summary(L, step=k, finished=False), _ckpt)
             artifact = Artifact(rho=rho, beta=beta, step=k)
