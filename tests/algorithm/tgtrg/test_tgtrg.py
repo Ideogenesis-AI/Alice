@@ -38,7 +38,7 @@ from alice.algorithm.tgtrg import Artifact, Options, Summary, run
 from alice.algorithm.tgtrg.tgtrg import _build_grid, _derivative
 from alice.network.thermal import thermal_mpo
 
-from .conftest import exact_energy_spinless
+from .conftest import exact_energy_spinless, exact_specific_heat_spinless
 
 
 @pytest.fixture
@@ -73,6 +73,7 @@ class TestOptions:
         assert opts.grid == 'exp'
         assert opts.order == 2
         assert opts.obs_exact is False
+        assert opts.obs_2beta is False
         assert opts.expand_k == 4
         assert opts.expand_alpha is None
 
@@ -257,6 +258,26 @@ class TestPhysics:
         for u, u_exact in zip(summary.energies[:6], summary.exact_energies[:6]):
             assert u == pytest.approx(u_exact, abs=5e-3)
 
+    def test_doubled_beta_columns_match_the_analytic_values(self, start, tmp_path):
+        """`ρ(β)` read through its Choi image reproduces log Z, u and c_V at 2β."""
+        _, mpo, exact_log_z = start
+        energy = exact_energy_spinless(mpo.L)
+        specific_heat = exact_specific_heat_spinless(mpo.L)
+        summary, _ = _cool(start, tmp_path, obs_2beta=True, n_steps=8)
+
+        assert len(summary.log_z_2beta) == len(summary.betas)
+        for beta, log_z, u, c_v in zip(summary.betas, summary.log_z_2beta,
+                                       summary.energies_2beta,
+                                       summary.specific_heats_2beta):
+            assert log_z == pytest.approx(exact_log_z(2 * beta), rel=1e-9)
+            assert u == pytest.approx(energy(2 * beta), rel=1e-8)
+            assert c_v == pytest.approx(specific_heat(2 * beta), rel=1e-6, abs=1e-10)
+
+    def test_doubled_beta_lands_on_the_next_exponential_point(self, start, tmp_path):
+        """On the doubling grid, `2β_k = β_{k+1}`, so the two log Z columns meet."""
+        summary, _ = _cool(start, tmp_path, obs_2beta=True, n_steps=6)
+        assert summary.log_z_2beta[:-1] == pytest.approx(summary.log_z[1:], rel=1e-9)
+
     def test_linear_grid_sharpens_the_finite_differences(self, start, tmp_path):
         """On a uniform grid the derivative error drops to the step size."""
         summary, _ = _cool(start, tmp_path, grid='lin', tau=0.05, n_steps=8,
@@ -390,6 +411,9 @@ class TestRun:
         """A run pays for nothing but the cooling unless asked."""
         summary, _ = _cool(start, tmp_path, n_steps=2)
         assert summary.exact_energies == []
+        assert summary.log_z_2beta == []
+        assert summary.energies_2beta == []
+        assert summary.specific_heats_2beta == []
 
     def test_cools_the_input_state_in_place(self, start, tmp_path):
         """The density matrix is cooled in place and handed back.
@@ -666,6 +690,45 @@ class TestCheckpointing:
         assert len(summary.exact_energies) == 6
         assert all(math.isnan(u) for u in summary.exact_energies[:4])
         assert not any(math.isnan(u) for u in summary.exact_energies[4:])
+
+    def test_doubled_beta_columns_survive_a_resume(self, start, tmp_path):
+        """A resumed run reproduces the 2β columns of an uninterrupted one."""
+        state, mpo, _ = start
+        split, whole = tmp_path / 'split', tmp_path / 'whole'
+
+        _, half = run(copy.deepcopy(state), mpo, Options(
+            tau_0=state.beta, n_steps=3, obs_2beta=True,
+            checkpoint_dir=str(split), save_artifacts=False))
+        resumed, _ = run(half, mpo, Options(
+            tau_0=state.beta, n_steps=6, obs_2beta=True,
+            checkpoint_dir=str(split), save_artifacts=False))
+        direct, _ = run(copy.deepcopy(state), mpo, Options(
+            tau_0=state.beta, n_steps=6, obs_2beta=True,
+            checkpoint_dir=str(whole), save_artifacts=False))
+
+        assert resumed.log_z_2beta == pytest.approx(direct.log_z_2beta, rel=1e-10)
+        assert resumed.energies_2beta == pytest.approx(direct.energies_2beta, rel=1e-8)
+        assert resumed.specific_heats_2beta == pytest.approx(
+            direct.specific_heats_2beta, rel=1e-6)
+
+    def test_doubled_beta_columns_are_padded_when_the_history_lacks_them(
+        self, start, tmp_path, caplog
+    ):
+        """Turning `obs_2beta` on mid-run backfills NaN, and says so."""
+        state, mpo, _ = start
+        _, mid = _cool(start, tmp_path, n_steps=3)
+
+        with caplog.at_level('WARNING'):
+            summary, _ = run(mid, mpo, Options(
+                tau_0=state.beta, n_steps=5, obs_2beta=True,
+                checkpoint_dir=str(tmp_path), save_artifacts=False))
+
+        assert '2β energies' in caplog.text
+        for column in (summary.log_z_2beta, summary.energies_2beta,
+                       summary.specific_heats_2beta):
+            assert len(column) == 6
+            assert all(math.isnan(v) for v in column[:4])
+            assert not any(math.isnan(v) for v in column[4:])
 
     def test_environment_disk_cache_is_cleaned_up(self, start, tmp_path):
         """The run-specific cache subdirectory does not outlive the run."""
