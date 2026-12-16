@@ -1983,6 +1983,8 @@
       
         
       
+        
+      
     
     
     
@@ -2306,6 +2308,34 @@
     
   
     observe
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/network/observe-choi/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    observe_choi
   
 
     
@@ -3888,6 +3918,8 @@
       
         
       
+        
+      
     
     
     
@@ -3978,6 +4010,34 @@
     
   
     Hubbard model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/tgtrg/scheme-comparison/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Scheme comparison
   
 
     
@@ -4399,6 +4459,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Update Schemes">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#when-to-reach-for-1sp" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When to reach for '1sp'
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -4425,10 +4502,10 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#stacking-the-two-grids" class="md-nav__link">
+  <a href="#stacking-grids" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Stacking the two grids
+        Stacking grids
       
     </span>
   </a>
@@ -4583,14 +4660,58 @@ state, not a number of additional steps to perform.</p>
 <td><code>'2-site'</code>, <code>'two-site'</code></td>
 <td>2-site propagation with an SVD split; lets the bond grow</td>
 </tr>
+<tr>
+<td><code>'1sp'</code></td>
+<td><code>'1-site-plus'</code>, <code>'one-site-plus'</code></td>
+<td>1-site propagation on a bond expanded beforehand by controlled bond expansion; lets the bond grow at close to 1-site cost</td>
+</tr>
 </tbody>
 </table>
 <p><code>'1s'</code> cannot change a bond dimension, so the rank it runs at is the rank of
 the state it is handed. That is also how <code>max_bond</code> reaches it: the initial
 state is compacted to the cap before the first step.</p>
-<p><code>'1sp'</code> (1-site-plus / controlled bond expansion), as in XTRG and TDVP, is
-accepted by <code>Options</code> for forward compatibility and rejected by <code>run()</code> with
-<code>NotImplementedError</code>; it lands in a follow-up release.</p>
+<h3 id="when-to-reach-for-1sp">When to reach for <code>'1sp'</code><a class="headerlink" href="#when-to-reach-for-1sp" title="Permanent link">&para;</a></h3>
+<p><code>'2s'</code> is the default and the right choice for most cooling runs. Reach for
+<code>'1sp'</code> when <code>'2s'</code> is too expensive at the rank <span class="arithmatex">\(\rho(\beta)\)</span> wants: it
+expands each bond ahead of the update by up to <code>expand_k</code> directions drawn
+from the complement of the space that bond currently spans, cools over the
+expanded space, and truncates back. The rank adapts as it does under <code>'2s'</code>
+while every local propagator stays 1-site sized.</p>
+<p>Cost and name are all it shares with <code>'1s'</code>. It adapts the rank, truncates,
+and reports a discarded weight, and it inherits none of the fixed-rank
+exactness that sets <code>'1s'</code> apart — group it with <code>'2s'</code> when reasoning about
+what it guarantees. The one setting where the two coincide is
+<code>expand_k = 0</code>, which empties the complement and reduces the sweep to <code>'1s'</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Meaning</th>
+<th>Typical value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>expand_k</code></td>
+<td>Complement directions added per bond per half-sweep</td>
+<td><span class="arithmatex">\(\mathrm{round}(\sqrt{D})\)</span></td>
+</tr>
+<tr>
+<td><code>expand_alpha</code></td>
+<td>Internal bond of the cheap factorization of <span class="arithmatex">\(\Theta\)</span> inside the search</td>
+<td><span class="arithmatex">\(\approx\)</span> <code>expand_k</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>expand_alpha</code> is what keeps the search below 2-site cost; <code>None</code> makes it
+exact and no cheaper than <code>'2s'</code> per bond. Neither option is consulted by the
+other two schemes.</p>
+<p>One detail of the implementation is worth knowing about if the expansion is
+ever ported or modified: it re-gauges each expanded bond, a step the
+real-time version does without. The complement is ill-conditioned wherever a
+bond's kept space already nearly exhausts what <span class="arithmatex">\(H\)</span> can reach, and a cooling
+run starts there. See
+<a href="lessons/#why-1sp-re-gauges-after-expanding">Why <code>'1sp'</code> re-gauges after expanding</a>.</p>
 <h2 id="integrator-order">Integrator Order<a class="headerlink" href="#integrator-order" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -4621,8 +4742,8 @@ accrues per unit of <span class="arithmatex">\(\beta\)</span>, not per step, so 
 floor that only <code>max_bond</code> can lower.
 <a href="lessons/#step-size-versus-bond-dimension">Lessons</a> has the numbers.</p>
 <h2 id="temperature-grid">Temperature Grid<a class="headerlink" href="#temperature-grid" title="Permanent link">&para;</a></h2>
-<p>Two modes, chosen with <code>Options.grid</code>. They are never combined within a single
-run; a schedule that needs both is two <code>run()</code> calls.</p>
+<p>Three modes, chosen with <code>Options.grid</code>. One mode applies per run; a schedule
+that needs several is several <code>run()</code> calls.</p>
 <table>
 <thead>
 <tr>
@@ -4645,12 +4766,27 @@ run; a schedule that needs both is two <code>run()</code> calls.</p>
 <td><code>Options.tau</code></td>
 <td><span class="arithmatex">\(\beta_0 + n \tau\)</span></td>
 </tr>
+<tr>
+<td><code>'custom'</code></td>
+<td><code>'list'</code></td>
+<td><code>Options.taus[n - 1]</code></td>
+<td><span class="arithmatex">\(\beta_0 + \sum_{k \le n} \tau_k\)</span></td>
+</tr>
 </tbody>
 </table>
 <p>The exponential grid covers the high-temperature regime in a handful of steps,
 the way XTRG does. The linear grid places steps where the physics is, the one
-thing TgTRG buys over squaring.</p>
-<h3 id="stacking-the-two-grids">Stacking the two grids<a class="headerlink" href="#stacking-the-two-grids" title="Permanent link">&para;</a></h3>
+thing TgTRG buys over squaring. The custom grid takes one step size per step,
+for a schedule neither of the other two describes: steps refined around a
+peak of <span class="arithmatex">\(c_V\)</span>, or widened gradually out of the exponential phase so that no
+step jumps.</p>
+<p>A custom phase is anchored on its end. It finishes at the absolute step
+<code>n_steps</code> and so starts at <code>n_steps - len(taus)</code>, with <span class="arithmatex">\(\beta_0\)</span> and <span class="arithmatex">\(n\)</span>
+in the table counted from there. A resumed phase therefore picks up the list
+entry it stopped at, and <code>run()</code> checks the increments already recorded in
+<code>thermal.ckpt</code> against the head of the list, refusing a list that belongs to
+another phase.</p>
+<h3 id="stacking-grids">Stacking grids<a class="headerlink" href="#stacking-grids" title="Permanent link">&para;</a></h3>
 <p>A run normally uses both, one after the other: the exponential grid out of
 the high-temperature regime where the Taylor state lives, the linear grid
 from there on. The exponential step size <em>is</em> <span class="arithmatex">\(\beta\)</span>, so carrying that
@@ -4674,6 +4810,13 @@ measurements behind it, and the regime the warning does not cover.</p>
 <p>The second call resumes from the first call's <code>Artifact</code> and recovers its
 history from <code>thermal.ckpt</code>, so the returned <code>Summary</code> spans both phases.
 <code>Summary.taus</code> tells the phases apart after the fact.</p>
+<p>A custom phase stacks the same way, with <code>n_steps</code> set to where it ends:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="c1"># Phase 2, alternatively: widen the step gradually from 0.1 to 0.5.</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="n">taus</span> <span class="o">=</span> <span class="p">[</span><span class="mf">0.1</span><span class="p">,</span> <span class="mf">0.2</span><span class="p">,</span> <span class="mf">0.3</span><span class="p">,</span> <span class="mf">0.4</span><span class="p">]</span> <span class="o">+</span> <span class="p">[</span><span class="mf">0.5</span><span class="p">]</span> <span class="o">*</span> <span class="mi">16</span>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="n">summary</span><span class="p">,</span> <span class="n">artifact</span> <span class="o">=</span> <span class="n">tgtrg</span><span class="o">.</span><span class="n">run</span><span class="p">(</span>
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>    <span class="n">artifact</span><span class="p">,</span> <span class="n">H</span><span class="p">,</span>
+</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>    <span class="n">tgtrg</span><span class="o">.</span><span class="n">Options</span><span class="p">(</span><span class="n">grid</span><span class="o">=</span><span class="s1">'custom'</span><span class="p">,</span> <span class="n">taus</span><span class="o">=</span><span class="n">taus</span><span class="p">,</span> <span class="n">n_steps</span><span class="o">=</span><span class="mi">13</span> <span class="o">+</span> <span class="nb">len</span><span class="p">(</span><span class="n">taus</span><span class="p">),</span> <span class="o">**</span><span class="n">shared</span><span class="p">))</span>
+</span></code></pre></div>
 <h2 id="observables">Observables<a class="headerlink" href="#observables" title="Permanent link">&para;</a></h2>
 <p><span class="arithmatex">\(\log Z(\beta)\)</span> comes from <code>NormalMPO.log_trace()</code> at every step, which is
 cheap, and the free energy follows from it directly. Both are accurate to
@@ -4688,6 +4831,14 @@ u = \frac{\mathrm{Tr}[\rho H]}{L \, \mathrm{Tr}[\rho]}
 \]</div>
 <p>at each step, free of discretization error; it is off by default so that the
 cooling pays for nothing it does not need.</p>
+<p>Setting <code>Options.obs_2beta</code> reads the thermodynamics at <span class="arithmatex">\(2\beta\)</span> off
+<span class="arithmatex">\(\rho(\beta)\)</span> instead, through its Choi image: <span class="arithmatex">\(\rho(\beta)\)</span> as a
+super-MPS over the doubled physical space, whose squared norm is
+<span class="arithmatex">\(\mathrm{Tr}[\rho^\dagger \rho] = Z(2\beta)\)</span>. The energy and its variance
+follow from <span class="arithmatex">\(\mathrm{Tr}[\rho^\dagger H \rho]\)</span> and
+<span class="arithmatex">\(\mathrm{Tr}[\rho^\dagger H^2 \rho]\)</span>, so <span class="arithmatex">\(c_V(2\beta)\)</span> needs no finite
+difference at all. These columns reach twice the coldest <span class="arithmatex">\(\beta\)</span> the run
+cooled to, from a state whose bond dimension is that of the warmer one.</p>
 <h2 id="see-also">See Also<a class="headerlink" href="#see-also" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="run/">tgtrg.run</a> — full parameter reference.</li>
@@ -4695,6 +4846,7 @@ cooling pays for nothing it does not need.</p>
 <li><a href="../xtrg/">XTRG</a> — the squaring alternative, and the source of the thermal data structures.</li>
 <li><a href="../tdvp/">TDVP</a> — the real-time algorithm this projects the same way.</li>
 <li><a href="../../examples/tgtrg/free-fermion/">Free fermion</a>, <a href="../../examples/tgtrg/hubbard/">Hubbard model</a> — worked examples against exact solutions.</li>
+<li><a href="../../examples/tgtrg/scheme-comparison/">Scheme comparison</a> — the three schemes cooled side by side, and how to size <code>expand_k</code>.</li>
 <li><a href="../../api/network/normal-mpo/">NormalMPO</a> — the density matrix representation.</li>
 <li><a href="../../api/network/thermal-mpo/">thermal_mpo</a> — used to build the initial <code>Artifact</code>.</li>
 </ul>
@@ -4720,7 +4872,7 @@ cooling pays for nothing it does not need.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="November 21, 2026 14:20:02 UTC"><span class="timeago" datetime="2026-11-21T14:20:02+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="November 21, 2026 14:20:02 UTC">2026-11-21</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="December 16, 2026 02:15:52 UTC"><span class="timeago" datetime="2026-12-16T02:15:52+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="December 16, 2026 02:15:52 UTC">2026-12-16</span>
   </span>
 
     

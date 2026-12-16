@@ -1699,6 +1699,67 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#why-1sp-re-gauges-after-expanding" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why '1sp' Re-Gauges After Expanding
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Why &#39;1sp&#39; Re-Gauges After Expanding">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-construction-is-exact" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The construction is exact
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-condition" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The condition
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-the-ratio-costs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the ratio costs
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#why-the-fix-is-a-re-orthogonalization" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why the fix is a re-orthogonalization
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#run-cools-in-place" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2146,6 +2207,8 @@
       
         
       
+        
+      
     
     
     
@@ -2469,6 +2532,34 @@
     
   
     observe
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/network/observe-choi/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    observe_choi
   
 
     
@@ -4051,6 +4142,8 @@
       
         
       
+        
+      
     
     
     
@@ -4141,6 +4234,34 @@
     
   
     Hubbard model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../examples/tgtrg/scheme-comparison/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Scheme comparison
   
 
     
@@ -4626,6 +4747,67 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#why-1sp-re-gauges-after-expanding" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why '1sp' Re-Gauges After Expanding
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Why &#39;1sp&#39; Re-Gauges After Expanding">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-construction-is-exact" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The construction is exact
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-condition" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The condition
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-the-ratio-costs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the ratio costs
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#why-the-fix-is-a-re-orthogonalization" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why the fix is a re-orthogonalization
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#run-cools-in-place" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4850,7 +5032,7 @@ perfectly fine past the constant.</p>
 <p>The exponential grid walks into regime 2 unaided, its step size <em>being</em>
 <span class="arithmatex">\(\beta\)</span>. So the schedule to use is the stacked one — exponential out of the
 high-temperature regime where the Taylor state lives, linear from there on, as
-in the <a href="../#stacking-the-two-grids">overview</a> and both
+in the <a href="../#stacking-grids">overview</a> and both
 <a href="../../../examples/tgtrg/free-fermion/">examples</a>. The default <code>n_steps</code> of 13
 ends the exponential phase at <span class="arithmatex">\(\beta = 2\)</span>, where that handover belongs for a
 spectrum of order a few.</p>
@@ -4963,6 +5145,129 @@ of dimension at most <code>krylov_dim</code>. Timed over an <code>L = 8</code> r
 log-space assembly within it for 0.08 %. The average Krylov dimension was 5.3.
 Everything expensive is elsewhere: the matvecs at <span class="arithmatex">\(O(D^3)\)</span> and the SVD
 splits.</p>
+<h2 id="why-1sp-re-gauges-after-expanding">Why <code>'1sp'</code> Re-Gauges After Expanding<a class="headerlink" href="#why-1sp-re-gauges-after-expanding" title="Permanent link">&para;</a></h2>
+<p>The expansion stacks the complement onto the kept basis with <code>oplus</code>, then
+immediately re-orthogonalizes the stack to recover an exact isometry. TDVP's
+expansion does without that step, so it looks redundant. It is a conditioning
+fix, and the condition it guards against is where cooling starts.</p>
+<h3 id="the-construction-is-exact">The construction is exact<a class="headerlink" href="#the-construction-is-exact" title="Permanent link">&para;</a></h3>
+<p>Write the halves and the neighbor with the indices the code uses,</p>
+<div class="arithmatex">\[
+\mathcal{L}_{a\alpha prs}, \qquad \mathcal{R}_{\alpha pcuv}, \qquad
+M_{bcuv}, \qquad \sum_{cuv} M^{*}_{bcuv} M_{dcuv} = \delta_{bd},
+\]</div>
+<p>so the kept space of the bond is the span of <span class="arithmatex">\(M\)</span> over the composite index
+<span class="arithmatex">\((cuv)\)</span>. The projection subtracts exactly that span, leaving</p>
+<div class="arithmatex">\[
+\sum_{cuv} \mathcal{R}^{\mathrm{d}}_{\alpha pcuv} M^{*}_{bcuv} = 0,
+\]</div>
+<p>and the doubly-discarded tensor
+<span class="arithmatex">\(\Theta'_{acrsuv} = \sum_{\alpha p} \mathcal{L}^{\mathrm{d}}_{a\alpha prs} \mathcal{R}^{\mathrm{d}}_{\alpha pcuv}\)</span>
+inherits it through the <span class="arithmatex">\(\alpha p\)</span> sum. Its singular vectors <span class="arithmatex">\(N_{ncuv}\)</span>
+are then orthogonal to the kept space, the stack is isometric, and <span class="arithmatex">\(\rho\)</span>
+comes through the expansion unchanged. None of that is approximate, and the
+measurement agrees: projecting <span class="arithmatex">\(\mathcal{R}^{\mathrm{d}}\)</span> a second time
+finds 1e-15 left in the kept space, at every β. The projection is not the
+weak step.</p>
+<h3 id="the-condition">The condition<a class="headerlink" href="#the-condition" title="Permanent link">&para;</a></h3>
+<p>What fails is the conditioning of the contraction, and the quantity that
+decides it is</p>
+<div class="arithmatex">\[
+\frac{\lVert \Theta' \rVert}{\lVert \mathcal{L}^{\mathrm{d}} \rVert \, \lVert \mathcal{R}^{\mathrm{d}} \rVert},
+\]</div>
+<p>which can sit far below one: the corner discarded at <em>both</em> ends is much
+smaller than either single-sided discard suggests. That happens whenever the
+bond's kept space already nearly exhausts what <span class="arithmatex">\(H\)</span> can reach from the
+current <span class="arithmatex">\(\rho\)</span>. Leaving the kept space on one side of the bond is first
+order in <span class="arithmatex">\(H\)</span>; leaving it on both sides at once needs <span class="arithmatex">\(H\)</span> to act twice, so
+the doubly-discarded corner is second order where the halves that build it
+are first, and the ratio is quadratically small.</p>
+<p>A cooling run begins exactly there, for a sharper reason than
+<span class="arithmatex">\(\rho(\tau_0) \approx \mathbb{1}\)</span>. The Taylor state is a Taylor-accurate
+<span class="arithmatex">\(e^{-\tau_0 H}\)</span>, so its bonds are built from <span class="arithmatex">\(H\)</span> and already nearly span
+what <span class="arithmatex">\(H\)</span> reaches. This is the approach to saturation, whose endpoint the
+saturation guard and <code>_noise_floor</code> already decline. The re-gauge covers the
+band just above that floor, where a genuine complement exists but arrives
+with five fewer correct digits than usual.</p>
+<h3 id="what-the-ratio-costs">What the ratio costs<a class="headerlink" href="#what-the-ratio-costs" title="Permanent link">&para;</a></h3>
+<p>In floating point <span class="arithmatex">\(\mathrm{fl}(\Theta') = \Theta' + E\)</span> with
+<span class="arithmatex">\(\lVert E \rVert \sim \epsilon \lVert \mathcal{L}^{\mathrm{d}} \rVert \lVert \mathcal{R}^{\mathrm{d}} \rVert\)</span>.
+The decisive property is that <span class="arithmatex">\(E\)</span> does not factorize: the <span class="arithmatex">\(\alpha p\)</span> sum
+is rounded independently for each output entry, so no <span class="arithmatex">\(X\)</span> exists with
+<span class="arithmatex">\(E_{acrsuv} = \sum_{\alpha p} X_{a\alpha prs} \mathcal{R}^{\mathrm{d}}_{\alpha pcuv}\)</span>,
+and the exactness above needed that form to route the <span class="arithmatex">\((cuv)\)</span> contraction
+into the zero. The leak into the kept space is therefore absolute, fixed by
+the two inputs, while the signal is the small <span class="arithmatex">\(\Theta'\)</span>:</p>
+<div class="arithmatex">\[
+\mu_{nb} \equiv \sum_{cuv} N_{ncuv} M^{*}_{bcuv}
+\;\sim\; \frac{\epsilon \, \lVert \mathcal{L}^{\mathrm{d}} \rVert \lVert \mathcal{R}^{\mathrm{d}} \rVert}{\lVert \Theta' \rVert}.
+\]</div>
+<p><span class="arithmatex">\(\mu\)</span> is the off-diagonal block of the stacked neighbor's Gram matrix, and
+the fill-in contracts <span class="arithmatex">\(\Theta\)</span> against that Gram, so it returns
+<span class="arithmatex">\(\Theta(1 + \mu)\)</span> and <span class="arithmatex">\(\rho\)</span> moves by <span class="arithmatex">\(\lVert \mu \rVert\)</span>. Expanding one
+interior bond of an <code>L = 6</code> chain at rank 6:</p>
+<table>
+<thead>
+<tr>
+<th>β</th>
+<th><span class="arithmatex">\(\lVert \Theta' \rVert / \lVert \mathcal{L}^{\mathrm{d}} \rVert \lVert \mathcal{R}^{\mathrm{d}} \rVert\)</span></th>
+<th><span class="arithmatex">\(\lVert \mu \rVert\)</span></th>
+<th>Δρ, stacked</th>
+<th>Δρ, re-gauged</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0.05</td>
+<td>5.5e-06</td>
+<td>2.5e-11</td>
+<td>2.5e-11</td>
+<td>2.8e-16</td>
+</tr>
+<tr>
+<td>0.2</td>
+<td>3.4e-04</td>
+<td>4.1e-13</td>
+<td>4.1e-13</td>
+<td>8.8e-16</td>
+</tr>
+<tr>
+<td>1.0</td>
+<td>2.6e-02</td>
+<td>1.9e-15</td>
+<td>6.3e-16</td>
+<td>4.8e-16</td>
+</tr>
+<tr>
+<td>4.0</td>
+<td>3.8e-02</td>
+<td>4.1e-16</td>
+<td>3.1e-16</td>
+<td>3.6e-16</td>
+</tr>
+</tbody>
+</table>
+<p>The second column sets the third and the third is what moves <span class="arithmatex">\(\rho\)</span>. The
+last two rows are the same code on a generic <span class="arithmatex">\(\rho\)</span>, with nothing to fix.</p>
+<h3 id="why-the-fix-is-a-re-orthogonalization">Why the fix is a re-orthogonalization<a class="headerlink" href="#why-the-fix-is-a-re-orthogonalization" title="Permanent link">&para;</a></h3>
+<p>A more careful projection cannot help, the projection's own residual being
+amplified identically: contracted against <span class="arithmatex">\(\mathcal{L}^{\mathrm{d}}\)</span>, the
+1e-15 that survives the second projection is itself 1e-10 of <span class="arithmatex">\(\Theta'\)</span>. The
+only quantity that matters is how far <span class="arithmatex">\(\lVert \Theta' \rVert\)</span> sits below the
+product of the halves, so the cure has to avoid that ratio instead of
+improving the inputs. <code>decomp</code> orthogonalizes against its own input, with an
+error of <span class="arithmatex">\(\epsilon\)</span> relative to <span class="arithmatex">\(\lVert M^{\mathrm{exp}} \rVert\)</span> and the
+ratio in no denominator. It is inert in exact arithmetic, returning a
+different basis for the same span against which the fill-in reproduces
+<span class="arithmatex">\(\rho\)</span> identically, so it removes a failure mode and changes no result.</p>
+<p>The 2.5e-11 earns this page because nothing downstream would flag it. It is
+not a truncation, so it never reaches <code>Summary.discarded_weights</code>; it enters
+<code>log Z</code> directly, at every step, and accumulates. The asymmetry with TDVP is
+one of regime and not of real against imaginary time: a product-state quench
+leaves almost everything <span class="arithmatex">\(H\)</span> can reach outside a bond of dimension 1, the
+ratio is of order one, and the complement comes back orthogonal to
+<span class="arithmatex">\(\epsilon\)</span>. Cooling has no such option, starting in the bad regime on its
+first step.</p>
 <h2 id="run-cools-in-place"><code>run()</code> Cools In Place<a class="headerlink" href="#run-cools-in-place" title="Permanent link">&para;</a></h2>
 <p><code>run()</code> mutates the <code>rho</code> inside the <code>Artifact</code> it is handed. The stacked
 schedule wants exactly that — the artifact one phase returns is passed
@@ -4977,6 +5282,7 @@ asked for instead of the <span class="arithmatex">\(\beta\)</span> it reached.</
 <li><a href="../">Overview</a> — the schemes, the grid modes, and the stacked schedule.</li>
 <li><a href="../options/">Options</a> — <code>max_bond</code>, <code>trunc_thresh</code>, <code>order</code>, and the grid parameters.</li>
 <li><a href="../summary/">Summary</a> — which columns carry the grid's error and which do not.</li>
+<li><a href="../../../examples/tgtrg/scheme-comparison/">Scheme comparison</a> — the three schemes side by side, and sizing <code>expand_k</code>.</li>
 <li><a href="../../xtrg/lessons/">XTRG Lessons</a> — the other route to the same <code>NormalMPO</code>, by squaring instead of cooling.</li>
 </ul>
 
@@ -5001,7 +5307,7 @@ asked for instead of the <span class="arithmatex">\(\beta\)</span> it reached.</
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="November 21, 2026 14:23:31 UTC"><span class="timeago" datetime="2026-11-21T14:23:31+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="November 21, 2026 14:23:31 UTC">2026-11-21</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="December 16, 2026 02:15:52 UTC"><span class="timeago" datetime="2026-12-16T02:15:52+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="December 16, 2026 02:15:52 UTC">2026-12-16</span>
   </span>
 
     

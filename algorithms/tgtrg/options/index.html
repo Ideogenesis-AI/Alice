@@ -2063,6 +2063,8 @@
       
         
       
+        
+      
     
     
     
@@ -2386,6 +2388,34 @@
     
   
     observe
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/network/observe-choi/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    observe_choi
   
 
     
@@ -3968,6 +3998,8 @@
       
         
       
+        
+      
     
     
     
@@ -4058,6 +4090,34 @@
     
   
     Hubbard model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../examples/tgtrg/scheme-comparison/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Scheme comparison
   
 
     
@@ -4536,22 +4596,26 @@
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="n">grid</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"exp"</span><span class="p">,</span>
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="n">tau_0</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">2</span><span class="o">**-</span><span class="mi">12</span><span class="p">,</span>
 </span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">tau</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.1</span><span class="p">,</span>
-</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">n_steps</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">13</span><span class="p">,</span>
-</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="n">taylor_order</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">10</span><span class="p">,</span>
-</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="n">order</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2</span><span class="p">,</span>
-</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    <span class="n">max_bond</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>    <span class="n">trunc_thresh</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1e-12</span><span class="p">,</span>
-</span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>    <span class="n">krylov_dim</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">16</span><span class="p">,</span>
-</span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>    <span class="n">krylov_tol</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1e-12</span><span class="p">,</span>
-</span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>    <span class="n">obs_exact</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
-</span><span id="__span-0-14"><a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>    <span class="n">env_cache_dir</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-0-15"><a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a>    <span class="n">env_async_io</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-</span><span id="__span-0-16"><a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a>    <span class="n">env_window</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2</span><span class="p">,</span>
-</span><span id="__span-0-17"><a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a>    <span class="n">checkpoint_dir</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-0-18"><a id="__codelineno-0-18" name="__codelineno-0-18" href="#__codelineno-0-18"></a>    <span class="n">artifacts_dir</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-0-19"><a id="__codelineno-0-19" name="__codelineno-0-19" href="#__codelineno-0-19"></a>    <span class="n">save_artifacts</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-</span><span id="__span-0-20"><a id="__codelineno-0-20" name="__codelineno-0-20" href="#__codelineno-0-20"></a>    <span class="n">save_artifacts_every</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span><span class="p">,</span>
-</span><span id="__span-0-21"><a id="__codelineno-0-21" name="__codelineno-0-21" href="#__codelineno-0-21"></a><span class="p">)</span>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">taus</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">float</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="n">n_steps</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">13</span><span class="p">,</span>
+</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="n">taylor_order</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">10</span><span class="p">,</span>
+</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    <span class="n">order</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2</span><span class="p">,</span>
+</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>    <span class="n">max_bond</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>    <span class="n">trunc_thresh</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1e-12</span><span class="p">,</span>
+</span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>    <span class="n">expand_k</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">4</span><span class="p">,</span>
+</span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>    <span class="n">expand_alpha</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-14"><a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>    <span class="n">krylov_dim</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">16</span><span class="p">,</span>
+</span><span id="__span-0-15"><a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a>    <span class="n">krylov_tol</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1e-12</span><span class="p">,</span>
+</span><span id="__span-0-16"><a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a>    <span class="n">obs_exact</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+</span><span id="__span-0-17"><a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a>    <span class="n">obs_2beta</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+</span><span id="__span-0-18"><a id="__codelineno-0-18" name="__codelineno-0-18" href="#__codelineno-0-18"></a>    <span class="n">env_cache_dir</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-19"><a id="__codelineno-0-19" name="__codelineno-0-19" href="#__codelineno-0-19"></a>    <span class="n">env_async_io</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+</span><span id="__span-0-20"><a id="__codelineno-0-20" name="__codelineno-0-20" href="#__codelineno-0-20"></a>    <span class="n">env_window</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2</span><span class="p">,</span>
+</span><span id="__span-0-21"><a id="__codelineno-0-21" name="__codelineno-0-21" href="#__codelineno-0-21"></a>    <span class="n">checkpoint_dir</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-22"><a id="__codelineno-0-22" name="__codelineno-0-22" href="#__codelineno-0-22"></a>    <span class="n">artifacts_dir</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-23"><a id="__codelineno-0-23" name="__codelineno-0-23" href="#__codelineno-0-23"></a>    <span class="n">save_artifacts</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+</span><span id="__span-0-24"><a id="__codelineno-0-24" name="__codelineno-0-24" href="#__codelineno-0-24"></a>    <span class="n">save_artifacts_every</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span><span class="p">,</span>
+</span><span id="__span-0-25"><a id="__codelineno-0-25" name="__codelineno-0-25" href="#__codelineno-0-25"></a><span class="p">)</span>
 </span></code></pre></div>
 
     <div class="doc doc-contents first">
@@ -4595,6 +4659,13 @@ configuration. Use <code>Options.from_toml</code> to load from a TOML section, o
   cools. The default, and what a cooling run almost always wants:
   <code>ρ(τ₀)</code> starts at the Hamiltonian's own bond dimension, far below
   what a cold density matrix needs.</li>
+<li><code>'1sp'</code> / <code>'1-site-plus'</code> / <code>'one-site-plus'</code>: update on a bond
+  expanded beforehand by controlled bond expansion, by up to
+  <code>expand_k</code> directions per bond per half-sweep. An adaptive-rank
+  scheme of the <code>'2s'</code> kind, truncation and discarded weight
+  included, at close to 1-site cost. It is not a <code>'1s'</code> run with an
+  extra step: the rank moves, weight is discarded, and the fixed
+  tangent space <code>'1s'</code> splits exactly is rebuilt at every bond.</li>
 </ul>
               </div>
             </td>
@@ -4611,9 +4682,9 @@ configuration. Use <code>Options.from_toml</code> to load from a TOML section, o
             </td>
             <td>
               <div class="doc-md-description">
-                <p>β-grid mode, <code>'exp'</code> / <code>'exponential'</code> or <code>'lin'</code> / <code>'linear'</code>. One
-per run, never both; stacking the two is a continuation (see the
-module docstring).</p>
+                <p>β-grid mode: <code>'exp'</code> / <code>'exponential'</code>, <code>'lin'</code> / <code>'linear'</code>, or
+<code>'custom'</code> / <code>'list'</code>. One per run; stacking them is a continuation
+(see the module docstring).</p>
               </div>
             </td>
             <td>
@@ -4647,12 +4718,31 @@ it also fixes the whole grid, <code>β_k = 2^k τ₀</code>.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Step size for <code>grid='lin'</code>, ignored on the exponential grid, where
-the step is <code>β_k</code> itself.</p>
+                <p>Step size for <code>grid='lin'</code>, ignored on the other grids.</p>
               </div>
             </td>
             <td>
                   <code>0.1</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>taus</code>
+            </td>
+            <td>
+                  <code><span title="typing.Optional">Optional</span>[<span title="typing.List">List</span>[<span title="float">float</span>]]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Step sizes of a <code>grid='custom'</code> phase, one per step and in order,
+ignored on the other grids. The phase ends at <code>n_steps</code> and so
+starts at step <code>n_steps - len(taus)</code>: step <code>k</code> uses
+<code>taus[k - (n_steps - len(taus)) - 1]</code>. Anchoring on the end keeps a
+resumed phase on the list entry it stopped at.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
             </td>
           </tr>
           <tr class="doc-section-item">
@@ -4668,7 +4758,8 @@ the step is <code>β_k</code> itself.</p>
 a number of additional steps to perform. On the exponential grid the
 final inverse temperature is <code>β_max = 2^n_steps τ₀</code>, and the default
 stops at <code>β = 2</code>, where the handover to a linear phase belongs (see
-the module docstring on step size).</p>
+the module docstring on step size). On the custom grid it is the
+end of the phase <code>taus</code> describes.</p>
               </div>
             </td>
             <td>
@@ -4723,10 +4814,11 @@ recorded β — and for a cooling run the trajectory is the output.</p>
               <div class="doc-md-description">
                 <p>Maximum bond dimension of <code>ρ</code>. <code>None</code> means unlimited. The cap is
 applied to the handed-in state before the first step as well as at
-every 2-site split, so it holds over the whole run. For <code>'1s'</code>,
-whose tangent space has fixed rank by construction, that initial
-compaction is the <em>only</em> way the cap takes effect, and it sets the
-rank the run then keeps.</p>
+every split that can grow a bond, so it holds over the whole run.
+For <code>'1s'</code>, whose tangent space has fixed rank by construction, that
+initial compaction is the <em>only</em> way the cap takes effect, and it
+sets the rank the run then keeps; <code>'2s'</code> and <code>'1sp'</code> are held to it
+at every step.</p>
               </div>
             </td>
             <td>
@@ -4746,11 +4838,51 @@ rank the run then keeps.</p>
 falls below <code>trunc_thresh × ‖Θ‖</code>, and the cooling sweeps hold <code>‖Θ‖</code>
 at <code>1</code>. Being relative, the same setting carries over between chain
 lengths and temperatures. <code>0.0</code> disables threshold truncation,
-leaving <code>max_bond</code> in charge.</p>
+leaving <code>max_bond</code> in charge. Meaningful for <code>'2s'</code> and <code>'1sp'</code>, the
+two schemes whose bonds can grow.</p>
               </div>
             </td>
             <td>
                   <code>1e-12</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>expand_k</code>
+            </td>
+            <td>
+                  <code><span title="int">int</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Maximum number of complement directions added to each bond per local
+update. Only used when <code>scheme = '1sp'</code>. Larger values let the bond
+profile adapt faster at higher cost. A typical choice is
+<code>round(sqrt(max_bond))</code>. <code>0</code> reduces the scheme to <code>'1s'</code>.</p>
+              </div>
+            </td>
+            <td>
+                  <code>4</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>expand_alpha</code>
+            </td>
+            <td>
+                  <code><span title="typing.Optional">Optional</span>[<span title="int">int</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Internal bond dimension of the cheap factorization of Θ inside the
+expansion, which keeps the complement search cheaper than a 2-site
+step. Only used when <code>scheme = '1sp'</code>. <code>None</code> keeps the full bond,
+making the search exact but no cheaper than <code>'2s'</code> per bond. A
+typical choice is <code>expand_alpha ≈ expand_k ≈ round(sqrt(max_bond))</code>.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
             </td>
           </tr>
           <tr class="doc-section-item">
@@ -4800,6 +4932,29 @@ weight the propagator puts on the newest direction.</p>
 Off by default so a cooling run pays for nothing but the cooling;
 on, it is the natural cross-check against the finite-difference <code>u</code>,
 which carries the discretization error of the grid.</p>
+              </div>
+            </td>
+            <td>
+                  <code>False</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>obs_2beta</code>
+            </td>
+            <td>
+                  <code><span title="bool">bool</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If <code>True</code>, read the thermodynamics at <code>2β</code> off <code>ρ(β)</code> after every
+step, through its Choi image: <code>log Z(2β) = log Tr[ρ† ρ]</code>, and the
+energy and its variance from <code>Tr[ρ† H ρ]</code> and <code>Tr[ρ† H² ρ]</code>. Recorded
+as <code>Summary.log_z_2beta</code>, <code>energies_2beta</code>, and
+<code>specific_heats_2beta</code>. The specific heat comes from the energy
+variance, free of finite differences. Off by default; the <code>H²</code>
+contraction costs about one cooling sweep's worth of environment
+updates with the Hamiltonian's bond dimension squared.</p>
               </div>
             </td>
             <td>
@@ -4980,7 +5135,8 @@ phase of a stacked schedule to pick up.</p>
 </span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>
 </span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="n">opts</span> <span class="o">=</span> <span class="n">tgtrg</span><span class="o">.</span><span class="n">Options</span><span class="o">.</span><span class="n">from_toml</span><span class="p">(</span><span class="n">cfg</span><span class="p">[</span><span class="s2">"free_fermion"</span><span class="p">][</span><span class="s2">"algorithm"</span><span class="p">])</span>
 </span></code></pre></div>
-<p>Every option is a scalar or a string, so a stacked schedule is two sections:</p>
+<p>Every option but <code>taus</code> is a scalar or a string, so a stacked schedule is two
+sections:</p>
 <div class="language-toml highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="k">[free_fermion.cooling_exp]</span>
 </span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="n">scheme</span><span class="w">       </span><span class="o">=</span><span class="w"> </span><span class="s2">"2s"</span>
 </span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="n">grid</span><span class="w">         </span><span class="o">=</span><span class="w"> </span><span class="s2">"exp"</span>
@@ -5002,6 +5158,21 @@ phase of a stacked schedule to pick up.</p>
 </span></code></pre></div>
 <p><code>tau_0</code> is carried into the linear section because the recovered history was
 built on it; <code>n_steps</code> counts from the Taylor state in both.</p>
+<p>A custom phase takes its step sizes as a TOML array. It is anchored on its
+end: the phase starts at step <code>n_steps - len(taus)</code>, so continuing the
+exponential section above with four custom steps ends at step 17:</p>
+<div class="language-toml highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="k">[free_fermion.cooling_custom]</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="n">scheme</span><span class="w">       </span><span class="o">=</span><span class="w"> </span><span class="s2">"2s"</span>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="n">grid</span><span class="w">         </span><span class="o">=</span><span class="w"> </span><span class="s2">"custom"</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="n">taus</span><span class="w">         </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="mf">0.25</span><span class="p">,</span><span class="w"> </span><span class="mf">0.5</span><span class="p">,</span><span class="w"> </span><span class="mf">0.5</span><span class="p">,</span><span class="w"> </span><span class="mf">1.0</span><span class="p">]</span>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="n">n_steps</span><span class="w">      </span><span class="o">=</span><span class="w"> </span><span class="mi">17</span><span class="w">               </span><span class="c1"># 13 + len(taus) -&gt; beta = 2 + 2.25</span>
+</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="n">obs_2beta</span><span class="w">    </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span>
+</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="n">max_bond</span><span class="w">     </span><span class="o">=</span><span class="w"> </span><span class="mi">64</span>
+</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="n">trunc_thresh</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">1e-12</span>
+</span></code></pre></div>
+<p>Resuming an interrupted custom phase reuses the same section unchanged. The
+step it stopped at selects the next entry of <code>taus</code>, and the increments
+already recorded in <code>thermal.ckpt</code> are checked against the head of the list.</p>
 <h2 id="see-also">See Also<a class="headerlink" href="#see-also" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../">Overview</a> — grid modes, step size, and the stacked schedule.</li>
@@ -5032,7 +5203,7 @@ built on it; <code>n_steps</code> counts from the Taylor state in both.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="November 21, 2026 10:44:37 UTC"><span class="timeago" datetime="2026-11-21T10:44:37+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="November 21, 2026 10:44:37 UTC">2026-11-21</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="December 16, 2026 02:15:53 UTC"><span class="timeago" datetime="2026-12-16T02:15:53+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="December 16, 2026 02:15:53 UTC">2026-12-16</span>
   </span>
 
     

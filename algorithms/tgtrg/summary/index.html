@@ -2091,6 +2091,8 @@
       
         
       
+        
+      
     
     
     
@@ -2414,6 +2416,34 @@
     
   
     observe
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/network/observe-choi/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    observe_choi
   
 
     
@@ -3996,6 +4026,8 @@
       
         
       
+        
+      
     
     
     
@@ -4086,6 +4118,34 @@
     
   
     Hubbard model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../examples/tgtrg/scheme-comparison/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Scheme comparison
   
 
     
@@ -4598,12 +4658,15 @@ cooling step. Density matrices are returned separately as
 </span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="n">specific_heats</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(),</span>
 </span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="n">entropies</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(),</span>
 </span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    <span class="n">exact_energies</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(),</span>
-</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>    <span class="n">discarded_weights</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(),</span>
-</span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>    <span class="n">krylov_errors</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(),</span>
-</span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>    <span class="n">max_bonds</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(),</span>
-</span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>    <span class="n">finished</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-</span><span id="__span-0-14"><a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>    <span class="n">n_steps</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span><span class="p">,</span>
-</span><span id="__span-0-15"><a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a><span class="p">)</span>
+</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>    <span class="n">log_z_2beta</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(),</span>
+</span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>    <span class="n">energies_2beta</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(),</span>
+</span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>    <span class="n">specific_heats_2beta</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(),</span>
+</span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>    <span class="n">discarded_weights</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(),</span>
+</span><span id="__span-0-14"><a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>    <span class="n">krylov_errors</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(),</span>
+</span><span id="__span-0-15"><a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a>    <span class="n">max_bonds</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(),</span>
+</span><span id="__span-0-16"><a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a>    <span class="n">finished</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+</span><span id="__span-0-17"><a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a>    <span class="n">n_steps</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span><span class="p">,</span>
+</span><span id="__span-0-18"><a id="__codelineno-0-18" name="__codelineno-0-18" href="#__codelineno-0-18"></a><span class="p">)</span>
 </span></code></pre></div>
 
     <div class="doc doc-contents first">
@@ -4770,6 +4833,59 @@ error, so comparing it against <code>energies</code> measures that error.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
+                <code>log_z_2beta</code>
+            </td>
+            <td>
+                  <code><span title="typing.List">List</span>[<span title="float">float</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p><code>log Z(2β) = log Tr[ρ(β)† ρ(β)]</code>, aligned with <code>betas</code> but sitting at
+twice each entry. Recorded only when <code>Options.obs_2beta</code> is enabled,
+and empty otherwise.</p>
+              </div>
+            </td>
+            <td>
+                  <code><span title="list">list</span>()</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>energies_2beta</code>
+            </td>
+            <td>
+                  <code><span title="typing.List">List</span>[<span title="float">float</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Internal energy per site at <code>2β</code>, <code>Tr[ρ† H ρ] / (Tr[ρ† ρ] L)</code>. Same
+alignment and condition as <code>log_z_2beta</code>.</p>
+              </div>
+            </td>
+            <td>
+                  <code><span title="list">list</span>()</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>specific_heats_2beta</code>
+            </td>
+            <td>
+                  <code><span title="typing.List">List</span>[<span title="float">float</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Specific heat per site at <code>2β</code>, <code>(2β)² (⟨H²⟩ − ⟨H⟩²) / L</code> from the
+energy variance on the Choi image. Same alignment and condition as
+<code>log_z_2beta</code>.</p>
+              </div>
+            </td>
+            <td>
+                  <code><span title="list">list</span>()</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
                 <code>discarded_weights</code>
             </td>
             <td>
@@ -4777,9 +4893,9 @@ error, so comparing it against <code>energies</code> measures that error.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Per-step discarded weight at the mid-chain bond (<code>'2s'</code>; <code>0.0</code>
-entries for <code>'1s'</code>, which never truncates). One entry per step, so
-one fewer than <code>betas</code>.</p>
+                <p>Per-step discarded weight at the mid-chain bond (<code>'2s'</code> and <code>'1sp'</code>;
+<code>0.0</code> entries for <code>'1s'</code>, which never truncates). One entry per step,
+so one fewer than <code>betas</code>.</p>
               </div>
             </td>
             <td>
@@ -5063,8 +5179,8 @@ unset). Serialization version is <code>1</code> (no density matrix in the payloa
 <p><code>thermal.ckpt</code> is also where a resumed or continued run recovers its β/log Z
 history from, and <code>finished</code> is <code>False</code> on the mid-run snapshots. A continued
 run appends to that history, so a single summary may merge segments computed
-under different options — the two phases of a stacked exponential-then-linear
-schedule, or a second pass at a larger <code>max_bond</code>. <code>taus</code> is the one column
+under different options — the phases of a stacked exponential-then-linear or
+exponential-then-custom schedule, or a second pass at a larger <code>max_bond</code>. <code>taus</code> is the one column
 that records where the step size changed; the <code>u</code> and <code>c_V</code> finite differences
 spanning a junction mix both spacings, and are correspondingly worse there.</p>
 <h2 id="which-columns-to-trust">Which columns to trust<a class="headerlink" href="#which-columns-to-trust" title="Permanent link">&para;</a></h2>
@@ -5107,10 +5223,31 @@ spanning a junction mix both spacings, and are correspondingly worse there.</p>
 <td><code>Tr[ρH] / (Tr[ρ] L)</code></td>
 <td>roundoff; empty unless <code>Options.obs_exact</code></td>
 </tr>
+<tr>
+<td><code>log_z_2beta</code></td>
+<td><code>log Tr[ρ† ρ]</code>, at <code>2β</code></td>
+<td>roundoff; empty unless <code>Options.obs_2beta</code></td>
+</tr>
+<tr>
+<td><code>energies_2beta</code></td>
+<td><code>Tr[ρ† H ρ] / (Tr[ρ† ρ] L)</code>, at <code>2β</code></td>
+<td>roundoff; same condition</td>
+</tr>
+<tr>
+<td><code>specific_heats_2beta</code></td>
+<td><code>(2β)² (⟨H²⟩ − ⟨H⟩²) / L</code>, at <code>2β</code></td>
+<td>roundoff, less the cancellation in the variance; same condition</td>
+</tr>
 </tbody>
 </table>
 <p>Comparing <code>energies</code> against <code>exact_energies</code> on the same run measures the
 grid's discretization error directly.</p>
+<p>The three <code>_2beta</code> columns read <code>ρ(β)</code> as its Choi image, a super-MPS over
+the doubled physical space, and use <code>ρ(β)† ρ(β) = ρ(2β)</code>. They sit at twice
+each entry of <code>betas</code>, so on the exponential grid they land on the next grid
+point and reach one doubling past the coldest state. None of them involves a
+finite difference. A compressed <code>ρ</code> is Hermitian only up to its truncation
+error, so <code>Tr[ρ† H ρ]</code> agrees with <code>Tr[ρ H ρ]</code> to that error.</p>
 <h2 id="see-also">See Also<a class="headerlink" href="#see-also" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../artifact/">Artifact</a> — density-matrix snapshot at one cooling step.</li>
@@ -5140,7 +5277,7 @@ grid's discretization error directly.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="November 21, 2026 14:20:08 UTC"><span class="timeago" datetime="2026-11-21T14:20:08+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="November 21, 2026 14:20:08 UTC">2026-11-21</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="December 16, 2026 02:15:53 UTC"><span class="timeago" datetime="2026-12-16T02:15:53+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="December 16, 2026 02:15:53 UTC">2026-12-16</span>
   </span>
 
     

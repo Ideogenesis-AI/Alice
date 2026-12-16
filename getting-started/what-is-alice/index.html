@@ -2154,6 +2154,8 @@
       
         
       
+        
+      
     
     
     
@@ -2477,6 +2479,34 @@
     
   
     observe
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/network/observe-choi/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    observe_choi
   
 
     
@@ -4059,6 +4089,8 @@
       
         
       
+        
+      
     
     
     
@@ -4149,6 +4181,34 @@
     
   
     Hubbard model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/tgtrg/scheme-comparison/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Scheme comparison
   
 
     
@@ -4745,10 +4805,11 @@
 </ul>
 <p>A real-valued input state is promoted to <code>complex128</code>, evolution being unitary. Times, energies, norms, bond dimensions, and discarded weights are recorded at every step, and a run can be checkpointed and resumed from any archived step.</p>
 <h3 id="tgtrg-tangent-space-tensor-renormalization-group">TgTRG — Tangent-space Tensor Renormalization Group<a class="headerlink" href="#tgtrg-tangent-space-tensor-renormalization-group" title="Permanent link">&para;</a></h3>
-<p>Finite-temperature thermodynamics by cooling instead of squaring: the imaginary-time flow <code>dρ/dβ = -Hρ</code> is projected onto the tangent space of the MPO manifold, which is TDVP carried into imaginary time and applied to a density matrix. A step costs <code>O(D³)</code> against the <code>O(D⁴)</code> of XTRG's variational fit, and the β grid need not double — it is exponential (step <code>τ = β</code>, so <code>β_k = 2^k τ₀</code>) or linear (a fixed <code>τ</code>), and a schedule that wants both stacks two runs. Two update schemes are available:</p>
+<p>Finite-temperature thermodynamics by cooling instead of squaring: the imaginary-time flow <code>dρ/dβ = -Hρ</code> is projected onto the tangent space of the MPO manifold, which is TDVP carried into imaginary time and applied to a density matrix. A step costs <code>O(D³)</code> against the <code>O(D⁴)</code> of XTRG's variational fit, and the β grid need not double — it is exponential (step <code>τ = β</code>, so <code>β_k = 2^k τ₀</code>) or linear (a fixed <code>τ</code>), and a schedule that wants both stacks two runs. Three update schemes are available:</p>
 <ul>
 <li><strong>1-site</strong> (<code>1s</code>): fixed rank; a forward step on each site tensor paired with a backward step on the bond between.</li>
-<li><strong>2-site</strong> (<code>2s</code>): pair update with SVD truncation; the only scheme that lets <code>ρ</code> grow as the chain cools.</li>
+<li><strong>2-site</strong> (<code>2s</code>): pair update with SVD truncation; lets <code>ρ</code> grow as the chain cools.</li>
+<li><strong>1-site-plus</strong> (<code>1sp</code>): controlled bond expansion (CBE); adapts the rank as <code>2s</code> does while every local propagator stays 1-site.</li>
 </ul>
 <p><code>log Z</code> is read from the cooled density matrix at every step and the free energy follows from it directly, both accurate to roundoff where the bond dimension suffices; internal energy, specific heat, and entropy come from finite differences on whatever β grid the schedule produced.</p>
 <h3 id="xtrg-exponential-tensor-renormalization-group">XTRG — eXponential Tensor Renormalization Group<a class="headerlink" href="#xtrg-exponential-tensor-renormalization-group" title="Permanent link">&para;</a></h3>
@@ -4802,7 +4863,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="November 21, 2026 15:07:17 UTC"><span class="timeago" datetime="2026-11-21T15:07:17+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="November 21, 2026 15:07:17 UTC">2026-11-21</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="November 22, 2026 15:03:00 UTC"><span class="timeago" datetime="2026-11-22T15:03:00+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="November 22, 2026 15:03:00 UTC">2026-11-22</span>
   </span>
 
     

@@ -1874,6 +1874,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#measuring-the-energy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Measuring the Energy
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#see-also" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2028,6 +2039,8 @@
       
         
           
+        
+      
         
       
         
@@ -2375,6 +2388,34 @@
     
   
     observe
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/network/observe-choi/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    observe_choi
   
 
     
@@ -3957,6 +3998,8 @@
       
         
       
+        
+      
     
     
     
@@ -4047,6 +4090,34 @@
     
   
     Hubbard model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../examples/tgtrg/scheme-comparison/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Scheme comparison
   
 
     
@@ -4449,6 +4520,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#measuring-the-energy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Measuring the Energy
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#see-also" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4505,7 +4587,7 @@
 
 <a href="#alice.algorithm.xtrg.run" class="headerlink" title="Permanent link">&para;</a></h2>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">run</span><span class="p">(</span>
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">state</span><span class="p">:</span> <span class="n">Artifact</span><span class="p">,</span> <span class="n">opts</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Options</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">state</span><span class="p">:</span> <span class="n">Artifact</span><span class="p">,</span> <span class="n">opts</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Options</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">mpo</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">MPO</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Tuple</span><span class="p">[</span><span class="n">Summary</span><span class="p">,</span> <span class="n">Artifact</span><span class="p">]</span>
 </span></code></pre></div>
 
@@ -4586,6 +4668,24 @@ stop at — not a number of additional steps to perform.</p>
                   <code>None</code>
             </td>
           </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>mpo</code>
+            </td>
+            <td>
+                  <code><span title="typing.Optional">Optional</span>[<a class="autorefs autorefs-internal" title="            MPO (alice.network.MPO)" href="../../../api/network/mpo/#alice.MPO">MPO</a>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Hamiltonian MPO. The squaring never refers back to <code>H</code>, so it is
+needed only for <code>opts.obs_exact</code> and <code>opts.obs_2beta</code>, and ignored
+otherwise.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
       </tbody>
     </table>
 
@@ -4649,7 +4749,8 @@ to <code>thermal.ckpt</code> under the checkpoint directory.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>If <code>opts.scheme</code> is not a recognized scheme, if <code>state.step</code> is past
+                <p>If <code>opts.scheme</code> is not a recognized scheme, if <code>opts.obs_exact</code> or
+<code>opts.obs_2beta</code> is set without <code>mpo</code>, if <code>state.step</code> is past
 <code>opts.n_steps</code>, or if <code>state.step &gt; 0</code> and the <code>thermal.ckpt</code> found
 in <code>opts.checkpoint_dir</code> is inconsistent with <code>state</code> — because it
 stops before <code>state.step</code>, because its β there disagrees with
@@ -4684,7 +4785,14 @@ stops before <code>state.step</code>, because its β there disagrees with
 
     </div>
 
-</div><h2 id="see-also">See Also<a class="headerlink" href="#see-also" title="Permanent link">&para;</a></h2>
+</div><h2 id="measuring-the-energy">Measuring the Energy<a class="headerlink" href="#measuring-the-energy" title="Permanent link">&para;</a></h2>
+<p>The squaring never refers back to <code>H</code>, so <code>run()</code> takes the Hamiltonian only
+when an option measures the energy: <code>Options.obs_exact</code> at each <code>β</code>, or
+<code>Options.obs_2beta</code> at <code>2β</code>:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">opts</span> <span class="o">=</span> <span class="n">xtrg</span><span class="o">.</span><span class="n">Options</span><span class="p">(</span><span class="n">tau_0</span><span class="o">=</span><span class="mi">2</span> <span class="o">**</span> <span class="o">-</span><span class="mi">12</span><span class="p">,</span> <span class="n">n_steps</span><span class="o">=</span><span class="mi">20</span><span class="p">,</span> <span class="n">obs_exact</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">obs_2beta</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="n">summary</span><span class="p">,</span> <span class="n">artifact</span> <span class="o">=</span> <span class="n">xtrg</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">xtrg</span><span class="o">.</span><span class="n">Artifact</span><span class="p">(</span><span class="n">rho</span><span class="o">=</span><span class="n">rho0</span><span class="p">,</span> <span class="n">beta</span><span class="o">=</span><span class="n">opts</span><span class="o">.</span><span class="n">tau_0</span><span class="p">,</span> <span class="n">step</span><span class="o">=</span><span class="mi">0</span><span class="p">),</span> <span class="n">opts</span><span class="p">,</span> <span class="n">H</span><span class="p">)</span>
+</span></code></pre></div>
+<h2 id="see-also">See Also<a class="headerlink" href="#see-also" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../options/">Options</a> — configure the run.</li>
 <li><a href="../summary/">Summary</a> — thermodynamic history.</li>
@@ -4712,7 +4820,7 @@ stops before <code>state.step</code>, because its β there disagrees with
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="August 6, 2026 03:20:25 UTC"><span class="timeago" datetime="2026-08-06T03:20:25+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="August 6, 2026 03:20:25 UTC">2026-08-06</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="December 16, 2026 02:16:23 UTC"><span class="timeago" datetime="2026-12-16T02:16:23+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="December 16, 2026 02:16:23 UTC">2026-12-16</span>
   </span>
 
     
@@ -4740,9 +4848,9 @@ stops before <code>state.step</code>, because its β there disagrees with
     
     <nav>
       
-        <a href="https://github.com/Phy-David-Zhang" class="md-author" title="@Phy-David-Zhang">
+        <a href="https://github.com/changkai-zhang" class="md-author" title="@changkai-zhang">
           
-          <img src="https://avatars.githubusercontent.com/u/20659726?v=4&size=72" alt="Phy-David-Zhang">
+          <img src="https://avatars.githubusercontent.com/u/20659726?v=4&size=72" alt="changkai-zhang">
         </a>
       
       
