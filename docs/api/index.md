@@ -18,6 +18,7 @@ Matrix product states and operators, finite and infinite, with their initializer
 | [init_mps](network/init-mps.md) | Construct an initial MPS |
 | [init_imps](network/init-imps.md) | Construct an initial unit cell |
 | [observe](network/observe.md) | Compute expectation values |
+| [observe_choi](network/observe-choi.md) | Thermal averages at \(2\beta\) from the Choi image of \(\rho(\beta)\) |
 | [thermal_mpo](network/thermal-mpo.md) | Approximate \(e^{-\beta H}\) via Taylor expansion |
 
 ## Interaction
@@ -105,6 +106,9 @@ MPO Hamiltonian assembly and built-in physics models.
 
 **Compute an expectation value**
 → [observe](network/observe.md)
+
+**Measure a density matrix at twice its inverse temperature**
+→ [observe_choi](network/observe-choi.md)
 
 **Save and reload a tensor network**
 → [Network.serialize / deserialize](network/network.md)
