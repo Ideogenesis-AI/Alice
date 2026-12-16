@@ -30,6 +30,7 @@ from .network import (
     init_mps,
     init_imps,
     observe,
+    observe_choi,
 )
 from .algorithm import dmrg, tdvp, tgtrg, vumps, xtrg
 from .logging import configure_logging
@@ -59,6 +60,7 @@ __all__ = [
     'init_imps',
     # measurement
     'observe',
+    'observe_choi',
     # algorithms (as submodules)
     'dmrg',
     'tdvp',

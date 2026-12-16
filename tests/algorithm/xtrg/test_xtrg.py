@@ -33,6 +33,7 @@ from alice.algorithm.xtrg.xtrg import _compute_observables, _fit_mpo
 from alice.network import build_hamiltonian, build_interaction
 from alice.network.thermal import thermal_mpo
 
+from .conftest import _spinless_single_particle_energies
 
 # ---------------------------------------------------------------------------
 # Test helper: build the fresh-start Artifact that run() now expects
@@ -1090,3 +1091,165 @@ class TestXtrgSpinful:
             f"β={beta:.4g}: XTRG log Z={lz:.8g}, exact={lz_exact:.8g}, "
             f"rel err={rel_err:.2e}"
         )
+
+
+_DOUBLED_BASE = {'scheme': '2s', 'tau_0': 2 ** -6, 'taylor_order': 10,
+                 'max_bond': None, 'n_sweeps': 4}
+
+
+class TestXtrgDoubledBeta:
+    """The 2β columns read off each `ρ(β)` through its Choi image."""
+
+    @staticmethod
+    def _exact(beta: float):
+        """Exact `(u, c_V)` per site of the L=4 spinless chain at `beta`."""
+        eps = _spinless_single_particle_energies(4)
+        occ = [1.0 / (1.0 + math.exp(beta * e)) for e in eps]
+        u = sum(e * n for e, n in zip(eps, occ)) / 4
+        c_v = beta * beta * sum(e * e * n * (1.0 - n) for e, n in zip(eps, occ)) / 4
+        return u, c_v
+
+    def test_columns_match_the_analytic_values(self, spinless_fermion_L4, tmp_path):
+        """log Z, u and c_V at 2β agree with the free-fermion solution."""
+        mpo, spc, exact_log_z_fn = spinless_fermion_L4
+        opts = Options(**_DOUBLED_BASE, n_steps=5, obs_2beta=True,
+                       checkpoint_dir=str(tmp_path))
+        summary, _ = run(_initial_state(mpo, spc, opts), opts, mpo)
+
+        assert len(summary.log_z_2beta) == len(summary.betas)
+        for beta, lz, u, c_v in zip(summary.betas, summary.log_z_2beta,
+                                    summary.energies_2beta,
+                                    summary.specific_heats_2beta):
+            u_exact, c_exact = self._exact(2 * beta)
+            assert lz == pytest.approx(exact_log_z_fn(2 * beta), rel=1e-6)
+            assert u == pytest.approx(u_exact, rel=1e-5)
+            assert c_v == pytest.approx(c_exact, rel=1e-4, abs=1e-8)
+
+    def test_log_z_meets_the_next_grid_point(self, spinless_fermion_L4, tmp_path):
+        """On the doubling grid `2β_n = β_{n+1}`."""
+        mpo, spc, _ = spinless_fermion_L4
+        opts = Options(**_DOUBLED_BASE, n_steps=4, obs_2beta=True,
+                       checkpoint_dir=str(tmp_path))
+        summary, _ = run(_initial_state(mpo, spc, opts), opts, mpo)
+        assert summary.log_z_2beta[:-1] == pytest.approx(summary.log_z[1:], rel=1e-6)
+
+    def test_columns_are_empty_by_default(self, spinless_fermion_L4, tmp_path):
+        mpo, spc, _ = spinless_fermion_L4
+        opts = Options(**_DOUBLED_BASE, n_steps=2, checkpoint_dir=str(tmp_path))
+        summary, _ = run(_initial_state(mpo, spc, opts), opts)
+        assert summary.log_z_2beta == []
+        assert summary.energies_2beta == []
+        assert summary.specific_heats_2beta == []
+
+    def test_requires_the_hamiltonian(self, spinless_fermion_L4, tmp_path):
+        mpo, spc, _ = spinless_fermion_L4
+        opts = Options(**_DOUBLED_BASE, n_steps=2, obs_2beta=True,
+                       checkpoint_dir=str(tmp_path))
+        with pytest.raises(ValueError, match='Hamiltonian'):
+            run(_initial_state(mpo, spc, opts), opts)
+
+    def test_columns_survive_a_resume(self, spinless_fermion_L4, tmp_path):
+        """A resumed run reproduces the columns of an uninterrupted one."""
+        mpo, spc, _ = spinless_fermion_L4
+        ref_opts = Options(**_DOUBLED_BASE, n_steps=4, obs_2beta=True,
+                           checkpoint_dir=str(tmp_path / 'ref'))
+        reference, _ = run(_initial_state(mpo, spc, ref_opts), ref_opts, mpo)
+
+        half_opts = Options(**_DOUBLED_BASE, n_steps=2, obs_2beta=True,
+                            checkpoint_dir=str(tmp_path / 'split'))
+        _, half = run(_initial_state(mpo, spc, half_opts), half_opts, mpo)
+        full_opts = Options(**_DOUBLED_BASE, n_steps=4, obs_2beta=True,
+                            checkpoint_dir=str(tmp_path / 'split'))
+        resumed, _ = run(half, full_opts, mpo)
+
+        assert resumed.log_z_2beta == pytest.approx(reference.log_z_2beta, rel=1e-10)
+        assert resumed.energies_2beta == pytest.approx(reference.energies_2beta, rel=1e-8)
+
+    def test_columns_are_padded_when_the_history_lacks_them(
+        self, spinless_fermion_L4, tmp_path, caplog,
+    ):
+        """Turning `obs_2beta` on mid-run backfills NaN, and says so."""
+        mpo, spc, _ = spinless_fermion_L4
+        opts2 = Options(**_DOUBLED_BASE, n_steps=2, checkpoint_dir=str(tmp_path))
+        _, half = run(_initial_state(mpo, spc, opts2), opts2)
+
+        opts4 = Options(**_DOUBLED_BASE, n_steps=4, obs_2beta=True,
+                        checkpoint_dir=str(tmp_path))
+        with caplog.at_level(logging.WARNING):
+            summary, _ = run(half, opts4, mpo)
+
+        assert 'not measured' in caplog.text
+        assert len(summary.energies_2beta) == 5
+        assert all(math.isnan(u) for u in summary.energies_2beta[:3])
+        assert not any(math.isnan(u) for u in summary.energies_2beta[3:])
+
+
+class TestXtrgExactEnergy:
+    """The `exact_energies` column measured directly as `Tr[ρH] / (Tr[ρ] L)`."""
+
+    def test_column_matches_the_analytic_energy(self, spinless_fermion_L4, tmp_path):
+        mpo, spc, _ = spinless_fermion_L4
+        opts = Options(**_DOUBLED_BASE, n_steps=5, obs_exact=True,
+                       checkpoint_dir=str(tmp_path))
+        summary, _ = run(_initial_state(mpo, spc, opts), opts, mpo)
+
+        assert len(summary.exact_energies) == len(summary.betas)
+        for beta, u in zip(summary.betas, summary.exact_energies):
+            u_exact, _ = TestXtrgDoubledBeta._exact(beta)
+            assert u == pytest.approx(u_exact, rel=1e-5, abs=1e-10)
+
+    def test_column_meets_the_2beta_energy(self, spinless_fermion_L4, tmp_path):
+        """On the doubling grid the 2β energy at `β_n` is the exact one at `β_{n+1}`."""
+        mpo, spc, _ = spinless_fermion_L4
+        opts = Options(**_DOUBLED_BASE, n_steps=4, obs_exact=True, obs_2beta=True,
+                       checkpoint_dir=str(tmp_path))
+        summary, _ = run(_initial_state(mpo, spc, opts), opts, mpo)
+        assert summary.energies_2beta[:-1] == pytest.approx(
+            summary.exact_energies[1:], rel=1e-6,
+        )
+
+    def test_column_is_empty_by_default(self, spinless_fermion_L4, tmp_path):
+        mpo, spc, _ = spinless_fermion_L4
+        opts = Options(**_DOUBLED_BASE, n_steps=2, checkpoint_dir=str(tmp_path))
+        summary, _ = run(_initial_state(mpo, spc, opts), opts, mpo)
+        assert summary.exact_energies == []
+
+    def test_requires_the_hamiltonian(self, spinless_fermion_L4, tmp_path):
+        mpo, spc, _ = spinless_fermion_L4
+        opts = Options(**_DOUBLED_BASE, n_steps=2, obs_exact=True,
+                       checkpoint_dir=str(tmp_path))
+        with pytest.raises(ValueError, match='obs_exact.*Hamiltonian'):
+            run(_initial_state(mpo, spc, opts), opts)
+
+    def test_column_survives_a_resume(self, spinless_fermion_L4, tmp_path):
+        mpo, spc, _ = spinless_fermion_L4
+        ref_opts = Options(**_DOUBLED_BASE, n_steps=4, obs_exact=True,
+                           checkpoint_dir=str(tmp_path / 'ref'))
+        reference, _ = run(_initial_state(mpo, spc, ref_opts), ref_opts, mpo)
+
+        half_opts = Options(**_DOUBLED_BASE, n_steps=2, obs_exact=True,
+                            checkpoint_dir=str(tmp_path / 'split'))
+        _, half = run(_initial_state(mpo, spc, half_opts), half_opts, mpo)
+        full_opts = Options(**_DOUBLED_BASE, n_steps=4, obs_exact=True,
+                            checkpoint_dir=str(tmp_path / 'split'))
+        resumed, _ = run(half, full_opts, mpo)
+
+        assert resumed.exact_energies == pytest.approx(reference.exact_energies, rel=1e-8)
+
+    def test_column_is_padded_when_the_history_lacks_it(
+        self, spinless_fermion_L4, tmp_path, caplog,
+    ):
+        """Turning `obs_exact` on mid-run backfills NaN, and says so."""
+        mpo, spc, _ = spinless_fermion_L4
+        opts2 = Options(**_DOUBLED_BASE, n_steps=2, checkpoint_dir=str(tmp_path))
+        _, half = run(_initial_state(mpo, spc, opts2), opts2)
+
+        opts4 = Options(**_DOUBLED_BASE, n_steps=4, obs_exact=True,
+                        checkpoint_dir=str(tmp_path))
+        with caplog.at_level(logging.WARNING):
+            summary, _ = run(half, opts4, mpo)
+
+        assert 'not measured' in caplog.text
+        assert len(summary.exact_energies) == 5
+        assert all(math.isnan(u) for u in summary.exact_energies[:3])
+        assert not any(math.isnan(u) for u in summary.exact_energies[3:])

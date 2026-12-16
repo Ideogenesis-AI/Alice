@@ -121,19 +121,30 @@ floor that only `max_bond` can lower.
 
 ## Temperature Grid
 
-Two modes, chosen with `Options.grid`. They are never combined within a single
-run; a schedule that needs both is two `run()` calls.
+Three modes, chosen with `Options.grid`. One mode applies per run; a schedule
+that needs several is several `run()` calls.
 
 | `grid` | Alias | Step | \(\beta\) after step \(n\) |
 |--------|-------|------|------------------|
 | `'exp'` | `'exponential'`, `'doubling'` | \(\tau = \beta\) | \(2^n \tau_0\) |
 | `'lin'` | `'linear'`, `'uniform'` | `Options.tau` | \(\beta_0 + n \tau\) |
+| `'custom'` | `'list'` | `Options.taus[n - 1]` | \(\beta_0 + \sum_{k \le n} \tau_k\) |
 
 The exponential grid covers the high-temperature regime in a handful of steps,
 the way XTRG does. The linear grid places steps where the physics is, the one
-thing TgTRG buys over squaring.
+thing TgTRG buys over squaring. The custom grid takes one step size per step,
+for a schedule neither of the other two describes: steps refined around a
+peak of \(c_V\), or widened gradually out of the exponential phase so that no
+step jumps.
 
-### Stacking the two grids
+A custom phase is anchored on its end. It finishes at the absolute step
+`n_steps` and so starts at `n_steps - len(taus)`, with \(\beta_0\) and \(n\)
+in the table counted from there. A resumed phase therefore picks up the list
+entry it stopped at, and `run()` checks the increments already recorded in
+`thermal.ckpt` against the head of the list, refusing a list that belongs to
+another phase.
+
+### Stacking grids
 
 A run normally uses both, one after the other: the exponential grid out of
 the high-temperature regime where the Taylor state lives, the linear grid
@@ -162,6 +173,16 @@ The second call resumes from the first call's `Artifact` and recovers its
 history from `thermal.ckpt`, so the returned `Summary` spans both phases.
 `Summary.taus` tells the phases apart after the fact.
 
+A custom phase stacks the same way, with `n_steps` set to where it ends:
+
+```python
+# Phase 2, alternatively: widen the step gradually from 0.1 to 0.5.
+taus = [0.1, 0.2, 0.3, 0.4] + [0.5] * 16
+summary, artifact = tgtrg.run(
+    artifact, H,
+    tgtrg.Options(grid='custom', taus=taus, n_steps=13 + len(taus), **shared))
+```
+
 ## Observables
 
 \(\log Z(\beta)\) comes from `NormalMPO.log_trace()` at every step, which is
@@ -180,6 +201,15 @@ u = \frac{\mathrm{Tr}[\rho H]}{L \, \mathrm{Tr}[\rho]}
 
 at each step, free of discretization error; it is off by default so that the
 cooling pays for nothing it does not need.
+
+Setting `Options.obs_2beta` reads the thermodynamics at \(2\beta\) off
+\(\rho(\beta)\) instead, through its Choi image: \(\rho(\beta)\) as a
+super-MPS over the doubled physical space, whose squared norm is
+\(\mathrm{Tr}[\rho^\dagger \rho] = Z(2\beta)\). The energy and its variance
+follow from \(\mathrm{Tr}[\rho^\dagger H \rho]\) and
+\(\mathrm{Tr}[\rho^\dagger H^2 \rho]\), so \(c_V(2\beta)\) needs no finite
+difference at all. These columns reach twice the coldest \(\beta\) the run
+cooled to, from a state whose bond dimension is that of the warmer one.
 
 ## See Also
 

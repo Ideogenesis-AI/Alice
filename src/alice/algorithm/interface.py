@@ -43,8 +43,9 @@ def _to_toml_value(v: Any) -> Optional[str]:
     Parameters
     ----------
     v:
-        The value to convert. Supported types: `bool`, `int`, `float`, `str`.
-        `None` signals that the field should be omitted.
+        The value to convert. Supported types: `bool`, `int`, `float`, `str`,
+        and lists or tuples of those, written as a TOML array. `None` signals
+        that the field should be omitted.
 
     Returns
     -------
@@ -70,9 +71,21 @@ def _to_toml_value(v: Any) -> Optional[str]:
         # Escape backslashes and double-quotes to produce a valid basic string.
         escaped = v.replace('\\', '\\\\').replace('"', '\\"')
         return f'"{escaped}"'
+    if isinstance(v, (list, tuple)):
+        items = []
+        for item in v:
+            # TOML arrays cannot hold a null, so a None element is an error
+            # here, not a skip as it is for a whole field.
+            if item is None or isinstance(item, (list, tuple)):
+                raise TypeError(
+                    f"_to_toml_value: unsupported element {item!r} in {v!r}; "
+                    "arrays may hold only bool, int, float, and str"
+                )
+            items.append(_to_toml_value(item))
+        return '[' + ', '.join(items) + ']'
     raise TypeError(
         f"_to_toml_value: unsupported type {type(v).__name__!r} for value {v!r}; "
-        "only bool, int, float, str, and None are supported"
+        "only bool, int, float, str, lists of those, and None are supported"
     )
 
 
@@ -89,8 +102,8 @@ class AlgorithmOptions:
     generically on any subclass via `dataclasses.fields`.
 
     Supported field types for TOML serialization: `bool`, `int`, `float`,
-    `str`, and `Optional` variants of the above (the `None` case is silently
-    skipped when writing).
+    `str`, lists of those, and `Optional` variants of the above (the `None`
+    case is silently skipped when writing).
     """
 
     @classmethod
@@ -160,7 +173,8 @@ class AlgorithmOptions:
         """Write options to a TOML file.
 
         Fields whose value is `None` are omitted (TOML has no null type).
-        All other fields must be of type `bool`, `int`, `float`, or `str`.
+        All other fields must be of type `bool`, `int`, `float`, or `str`, or
+        a list of those.
 
         Parameters
         ----------

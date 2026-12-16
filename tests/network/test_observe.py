@@ -25,7 +25,15 @@ import math
 import pytest
 import torch
 
-from alice.network import MPS, MPO, observe, thermal_mpo
+from alice.network import (
+    MPO,
+    MPS,
+    NormalMPO,
+    choi_log_norm,
+    observe,
+    observe_choi,
+    thermal_mpo,
+)
 
 _L = 10   # must match the fixture chain length in conftest.py
 
@@ -265,6 +273,73 @@ class _ObserveThermalTests:
         zero_mpo = [H_mpo[i] * 0.0 for i in range(H_mpo.L)]
         with pytest.raises(ValueError, match="norm 0.0"):
             observe(rho, zero_mpo)
+
+
+    # ------------------------------------------------------------------
+    # Choi (doubled-β) path
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _squared(H_mpo):
+        """Return `H²` as a plain `MPO`, its scale folded into site 0."""
+        H_n = NormalMPO.from_mpo(H_mpo)
+        H2 = H_n @ H_n
+        tensors = [H2[i] for i in range(H2.L)]
+        tensors[0] = tensors[0] * math.exp(H2.log_scale)
+        return MPO(tensors)
+
+    def test_choi_matches_doubled_beta(self, hamiltonian):
+        """`Tr[ρ(β/2) H ρ(β/2)] / Tr[ρ(β/2)²]` equals `Tr[ρ(β) H] / Tr[ρ(β)]`.
+
+        The Taylor approximant is a polynomial in `H`, so it commutes with `H`
+        and the identity holds to the accuracy of the two expansions.
+        """
+        H_mpo, Spc = hamiltonian
+        rho_half = thermal_mpo(H_mpo, self._BETA / 2, self._ORDER, Spc)
+        rho_full = thermal_mpo(H_mpo, self._BETA, self._ORDER, Spc)
+        assert math.isclose(observe_choi(rho_half, H_mpo), observe(rho_full, H_mpo),
+                            rel_tol=1e-9)
+
+    def test_choi_two_layers_give_h_squared(self, hamiltonian):
+        """Passing `H` twice measures `⟨H²⟩` at `2β`."""
+        H_mpo, Spc = hamiltonian
+        rho_half = thermal_mpo(H_mpo, self._BETA / 2, self._ORDER, Spc)
+        rho_full = thermal_mpo(H_mpo, self._BETA, self._ORDER, Spc)
+        expected = observe(rho_full, self._squared(H_mpo))
+        assert math.isclose(observe_choi(rho_half, H_mpo, H_mpo), expected, rel_tol=1e-9)
+
+    def test_choi_log_norm_is_log_z_at_doubled_beta(self, hamiltonian):
+        """`log Tr[ρ(β/2)²]` equals `log Tr[ρ(β)]`."""
+        H_mpo, Spc = hamiltonian
+        rho_half = thermal_mpo(H_mpo, self._BETA / 2, self._ORDER, Spc)
+        rho_full = thermal_mpo(H_mpo, self._BETA, self._ORDER, Spc)
+        log_z, _ = rho_full.log_trace()
+        assert math.isclose(choi_log_norm(rho_half), log_z, rel_tol=1e-10)
+
+    def test_choi_invariant_under_scale(self, hamiltonian):
+        """The scale of `ρ` cancels, even far outside float64 range."""
+        H_mpo, Spc = hamiltonian
+        rho = thermal_mpo(H_mpo, self._BETA, self._ORDER, Spc)
+        E = observe_choi(rho, H_mpo)
+        assert math.isclose(observe_choi(rho * 3.0, H_mpo), E, rel_tol=1e-12)
+        rho.scale_by(5000.0)
+        assert math.isclose(observe_choi(rho, H_mpo), E, rel_tol=1e-12)
+        assert math.isfinite(choi_log_norm(rho))
+
+    def test_choi_requires_an_observable(self, hamiltonian):
+        """observe_choi without an observable is rejected."""
+        H_mpo, Spc = hamiltonian
+        rho = thermal_mpo(H_mpo, self._BETA, self._ORDER, Spc)
+        with pytest.raises(ValueError, match="at least one"):
+            observe_choi(rho)
+
+    def test_choi_raises_on_length_mismatch(self, hamiltonian):
+        """observe_choi rejects an observable of the wrong length."""
+        H_mpo, Spc = hamiltonian
+        rho = thermal_mpo(H_mpo, self._BETA, self._ORDER, Spc)
+        truncated = [H_mpo[i] for i in range(H_mpo.L - 1)]
+        with pytest.raises(ValueError, match="same length"):
+            observe_choi(rho, truncated)
 
 
 class TestObserveThermalU1(_ObserveThermalTests):

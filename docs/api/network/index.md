@@ -21,6 +21,7 @@ The `alice.network` module provides the core tensor network data structures: `Ne
 | [init_mps](init-mps.md) | Construct an initial MPS for DMRG |
 | [init_imps](init-imps.md) | Construct an initial unit cell for VUMPS |
 | [observe](observe.md) | Compute expectation value ⟨ψ\|O\|ψ⟩ or thermal average Tr[ρO]/Tr[ρ] |
+| [observe_choi](observe-choi.md) | Thermal average at 2β, Tr[ρ†Oρ]/Tr[ρ†ρ], and log Z(2β) from the Choi image of ρ(β) |
 | [thermal_mpo](thermal-mpo.md) | Approximate \(e^{-\beta H}\) via Taylor expansion |
 
 ## See Also

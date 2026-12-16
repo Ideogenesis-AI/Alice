@@ -124,6 +124,34 @@ def exact_energy_spinless(L: int, t: float = 1.0) -> Callable[[float], float]:
     return energy
 
 
+def exact_specific_heat_spinless(L: int, t: float = 1.0) -> Callable[[float], float]:
+    """Return a callable `c_V(beta)` giving the exact specific heat per site.
+
+    Parameters
+    ----------
+    L:
+        Chain length.
+    t:
+        Hopping amplitude.
+
+    Returns
+    -------
+    Callable[[float], float]
+        Function mapping β to `β² Σ_k ε_k² n_k (1 - n_k) / L`, with `n_k` the
+        Fermi occupation of level `k`.
+    """
+    eps = _spinless_single_particle_energies(L, t)
+
+    def specific_heat(beta: float) -> float:
+        total = 0.0
+        for e in eps:
+            n = 1.0 / (1.0 + math.exp(beta * e))
+            total += e * e * n * (1.0 - n)
+        return beta * beta * total / L
+
+    return specific_heat
+
+
 def exact_log_z_spinful(L: int, t: float = 1.0) -> Callable[[float], float]:
     """Return a callable `log_z(beta)` for a U=0 Hubbard chain.
 

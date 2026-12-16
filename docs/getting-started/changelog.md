@@ -1,5 +1,151 @@
 # Changelog
 
+## [0.5.2] - 2026-12-16
+
+**2β Measurements and a Custom Grid**
+
+Measures the thermodynamics at `2β` from `ρ(β)`, on both XTRG and TgTRG, and gives TgTRG a
+third grid whose step sizes are a list. Read as a super-MPS, `ρ(β)` has squared norm
+`Tr[ρ† ρ] = Z(2β)`, so `log Z`, the energy, and the specific heat at twice the inverse
+temperature come off the warmer state the run already holds — the specific heat from the
+energy variance, with no finite difference in it. The list is the schedule a doubling and a
+constant step both leave out. XTRG also gains the direct energy TgTRG has recorded since
+v0.5.0. No breaking API changes.
+
+### The Choi Measurement
+
+- New `observe_choi(rho, *observables)` and `choi_log_norm(rho)` in
+  `alice.network.observe`. For `ρ(β) = e^{-βH}`, `observe_choi(rho, O)` computes `⟨O⟩` at
+  `2β` and `choi_log_norm(rho)` computes `log Z(2β)`; passing the Hamiltonian twice computes
+  `⟨H²⟩`, so no MPO for `H²` is built. `observe_choi` is exported from `alice.network` and
+  from the top-level `alice` namespace, beside `observe`; `choi_log_norm` from
+  `alice.network`.
+- `ρ` is read as its Choi image, a super-MPS over the doubled physical space, so the
+  observable meets `phys_in` and `phys_out` is a spectator closed from ket to bra. The
+  environment has axes `(bra, o_1, …, o_n, ket)`: the ket is absorbed first, then the layers
+  from the ket side inward, then the bra. It is the contraction the TgTRG environments
+  already perform with `H` in the observable's place, and it lives in the network layer so
+  that layer does not import from `algorithm/`. One observable is required, and eight is the
+  maximum the einsum letters allow.
+- The scale of `ρ` cancels from the ratio, a `log_scale` far outside float64 range included,
+  and only the observables' own scales are combined, in log space. `choi_log_norm` adds
+  `2 · log_scale` to the log of the contracted norm. An XTRG fit leaves the internal norm
+  slightly below 1, and the sweep reads the norm it finds, so the same call reports
+  `log Z(2β)` for both algorithms.
+- **Hermiticity**: a compressed `ρ` is Hermitian only up to its truncation error. The
+  numerator is `Tr[ρ† O ρ]`, agreeing with `Tr[ρ O ρ]` to that error, and the denominator
+  `‖ρ‖²` is positive by construction.
+
+### The 2β Columns
+
+- `Options.obs_2beta` (default `False`) on both drivers. When set, every recorded `β`, the
+  Taylor point included, appends `log_z_2beta`, `energies_2beta`, and `specific_heats_2beta`,
+  aligned with `betas` and sitting at twice each entry: `log Tr[ρ† ρ]`,
+  `Tr[ρ† H ρ] / (Tr[ρ† ρ] L)`, and `(2β)² (⟨H²⟩ − ⟨H⟩²) / L`. Unset, the three lists stay
+  empty. Both drivers compute the triple in `_measure_2beta`. The `H²` layer costs about one
+  TgTRG sweep with the Hamiltonian's bond dimension squared, and stays below an XTRG squaring
+  at `D⁴`.
+- On a doubling grid `2β_n = β_{n+1}`. XTRG has no other grid, and TgTRG's `'exp'` mode
+  doubles the same way, so there the columns land on the next grid point and the last of them
+  sits one doubling past `β_max`. On a linear or custom grid `2β` is not the next step, and
+  the columns sit at twice each recorded `β`.
+- Serialization versions stay at 1 (TgTRG) and 2 (XTRG). `deserialize` reads the new columns
+  with `.get(..., [])`, so a `thermal.ckpt` from v0.5.1 loads and the columns arrive empty.
+  Turning the option on at resume pads the unmeasured steps with NaN and warns, the recovery
+  `exact_energies` already used; both drivers pad in `_recover_column`. A resume is not
+  refused for lacking a column the earlier run was not asked to record.
+- XTRG's squaring never refers back to `H`, so `run(state, opts=None, mpo=None)` takes the
+  Hamiltonian only for `obs_exact` and `obs_2beta`. Either flag without `mpo` raises
+  `ValueError`; a passed `mpo` is ignored when both are off, and a call with one or two
+  arguments is the call v0.5.1 accepted. `run()` logs both flags at startup, and under
+  `obs_2beta` each step logs `log Z`, `u`, and `c_V` at `2β`.
+- `xtrg.Options.obs_exact` (default `False`) measures `u = Tr[ρH] / (Tr[ρ] L)` directly after
+  every step, recorded as `Summary.exact_energies` and empty when the flag is off. `energies`
+  stays the finite difference on the doubling grid, spaced by `ln 2` in `log β`, and the gap
+  between the two columns is that spacing error. TgTRG has recorded the direct energy since
+  v0.5.0. It takes the same `mpo` argument as `obs_2beta`.
+
+### The Custom Grid
+
+- `tgtrg.Options.grid` accepts `'custom'` (alias `'list'`), beside `'exp'` and `'lin'`,
+  resolved without regard to case. `Options.taus` holds the step sizes, one per step and in
+  order; `tau` does not enter, being read only on the linear grid. The phase ends at
+  `n_steps` and so starts at `n_steps - len(taus)`: step `k` uses
+  `taus[k - (n_steps - len(taus)) - 1]`. Anchoring on the end keeps the rule the linear grid
+  already had — `n_steps` is the absolute stop index, counted from the Taylor state — so a
+  resumed phase lands on the entry it stopped at.
+- The list must be non-empty and every entry positive, and longer than `n_steps` is rejected,
+  since that phase would open before the Taylor state. A state sitting before the phase start
+  raises `ValueError` and the message names the `n_steps` that would continue it,
+  `state.step + len(taus)`. Past the start, the increments already in `thermal.ckpt` are
+  checked against the head of the list to a relative tolerance of `1e-9`; a mismatch raises,
+  the list or `n_steps` belonging to another phase. On `'exp'` and `'lin'` the list is kept
+  as given and never read.
+- `run()` logs how many steps a custom phase has, where it starts, and the range of `τ`. A
+  step larger than `τ = 8` warns, as on the other grids. On the exponential grid the step
+  size is `β` itself, so the warning suggests continuing with `grid='lin'` or `grid='custom'`
+  and smaller steps.
+  `Summary.taus` records the step size of each step, and a custom phase writes its list there.
+  A finite-difference `u` or `c_V` taken across two phases mixes both spacings; the `2β`
+  columns are measured directly, so that boundary does not affect them.
+- `AlgorithmOptions.to_toml` writes a list of `bool`, `int`, `float`, or `str` as a TOML
+  array, so a custom phase round-trips. A nested list or a `None` element raises `TypeError`;
+  a field whose value is `None` is still omitted, TOML having no null. `from_toml` already
+  accepted lists. `taus` is the first field that uses the array, and any later list-valued
+  option writes the same way.
+
+### Tests and Documentation
+
+- `tests/network/test_observe.py` gains 12 cases, six each for U1 and SU2: `observe_choi` on
+  `ρ(β/2)` matches `observe` on `ρ(β)`, two layers match `⟨H²⟩`, `choi_log_norm` matches
+  `log Z(β)`, the ratio is unchanged under a rescaling of `ρ` and under a large `log_scale`, and a
+  missing observable or a length mismatch is rejected. The Taylor approximant commutes with
+  `H`, so the doubled-β identity holds to the accuracy of the two expansions.
+- `tests/algorithm/tgtrg/test_tgtrg.py` gains 17 cases, and the alias test gains `'custom'`
+  and `'list'`: an empty or non-positive list, a phase that would start before the Taylor
+  state, `taus` left untouched on the other grids, the TOML round trip, the grid built from
+  the phase start and from mid-phase, a state before the phase, an exponential phase
+  continued by a custom one, a resume reproducing the uninterrupted run, a list from another
+  phase refused, and the `2β` columns against the analytic free-fermion solution, on the next
+  exponential point, across a resume, and NaN-padded when the history lacks them.
+- `tests/algorithm/xtrg/test_xtrg.py` gains 12 cases on the same chain. Six cover the
+  `2β` columns: the analytic values, agreement with the next grid point, empty by default,
+  the missing Hamiltonian, a resume, and the NaN padding. Six cover `exact_energies` the same
+  way, the direct energy at `2β` included against the Choi energy.
+  `tests/algorithm/test_interface.py` gains the round trip of a list of floats and the
+  rejection of a nested list.
+- `docs/algorithms/tgtrg/index.md` lists `'custom'` in the grid table and describes
+  `obs_2beta`; the stacking section is renamed, and the two anchors that pointed at the old
+  heading move with it. `options.md` and `summary.md` document `taus`, the three columns, and
+  which of them to trust. `docs/algorithms/xtrg/options.md`, `run.md`, and `summary.md`
+  document `obs_exact`, `obs_2beta`, and passing `H`. New `docs/api/network/observe-choi.md`,
+  linked from the network overview, the API index, and `mkdocs.yml`.
+
+### Statistics
+
+- **2,165 tests** across 54 test modules (up from 2,120 / 54 in v0.5.1).
+- **29 commits** since v0.5.1.
+- **24 files changed**, 1,280 insertions, 148 deletions.
+- **52 source modules** in seven subpackages: `alice.network`, `alice.physics`,
+  `alice.algorithm.dmrg`, `alice.algorithm.vumps`, `alice.algorithm.tdvp`,
+  `alice.algorithm.tgtrg`, `alice.algorithm.xtrg`.
+
+### Compatibility
+
+- **Breaking Changes:** none.
+- **Behavioral Changes:** `tgtrg.Options` gains `taus` after `tau`, and `obs_2beta` after
+  `obs_exact`, so positional construction past `tau` shifts. `grid='custom'` runs the list;
+  a state before that phase, or a resumed history whose increments disagree with it, raises
+  `ValueError`. `xtrg.Options` gains `obs_exact` and `obs_2beta` at the end, so existing
+  positional construction is unchanged. `xtrg.run` accepts the Hamiltonian as an optional
+  third argument; calls with one or two arguments behave as in v0.5.1, and either new flag
+  without it raises `ValueError`. Both flags default to `False`. `to_toml` writes a list of
+  scalars. Nothing changes for a run that leaves the new flags off and stays on `'exp'` or
+  `'lin'`.
+- **Requirements:** Python ≥ 3.11, PyTorch ≥ 2.5, Nicole ≥ 0.4.2.
+
+---
+
 ## [0.5.1] - 2026-11-24
 
 **TgTRG: The 1-Site-Plus Scheme**
@@ -2000,6 +2146,7 @@ Initial stable release of Alice.
 - 64 files, ~16,000 lines of code.
 - 16 source modules in three subpackages: `alice.network`, `alice.physics`, `alice.algorithm.dmrg`.
 
+[0.5.2]: https://github.com/Ideogenesis-AI/Alice/releases/tag/v0.5.2
 [0.5.1]: https://github.com/Ideogenesis-AI/Alice/releases/tag/v0.5.1
 [0.5.0]: https://github.com/Ideogenesis-AI/Alice/releases/tag/v0.5.0
 [0.4.2]: https://github.com/Ideogenesis-AI/Alice/releases/tag/v0.4.2

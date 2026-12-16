@@ -29,7 +29,7 @@ from .network import MPS, MPO, Network
 from .infinite import iMPS, iMPO, iNetwork
 from .automps import init_mps
 from .autoimps import init_imps
-from .observe import observe
+from .observe import choi_log_norm, observe, observe_choi
 from .autompo import build_hamiltonian
 from .autoimpo import boundary_vectors, build_ihamiltonian, window_mpo
 from .thermal import NormalMPO, thermal_mpo
@@ -55,6 +55,8 @@ __all__ = [
     'init_imps',
     # observe
     'observe',
+    'observe_choi',
+    'choi_log_norm',
     # autompo
     'build_hamiltonian',
     # autoimpo

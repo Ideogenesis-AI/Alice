@@ -109,6 +109,7 @@ nav:
       - initialize (finite): api/network/init-mps.md
       - initialize (infinite): api/network/init-imps.md
       - observe: api/network/observe.md
+      - observe_choi: api/network/observe-choi.md
       - thermal_mpo: api/network/thermal-mpo.md
     - Interaction:
       - Overview: api/interaction/index.md

@@ -28,8 +28,8 @@ unset). Serialization version is `1` (no density matrix in the payload).
 `thermal.ckpt` is also where a resumed or continued run recovers its β/log Z
 history from, and `finished` is `False` on the mid-run snapshots. A continued
 run appends to that history, so a single summary may merge segments computed
-under different options — the two phases of a stacked exponential-then-linear
-schedule, or a second pass at a larger `max_bond`. `taus` is the one column
+under different options — the phases of a stacked exponential-then-linear or
+exponential-then-custom schedule, or a second pass at a larger `max_bond`. `taus` is the one column
 that records where the step size changed; the `u` and `c_V` finite differences
 spanning a junction mix both spacings, and are correspondingly worse there.
 
@@ -43,9 +43,19 @@ spanning a junction mix both spacings, and are correspondingly worse there.
 | `specific_heats` | second differences | limited by grid spacing, worst of the three |
 | `entropies` | `β (u - f)` | inherits the `energies` error |
 | `exact_energies` | `Tr[ρH] / (Tr[ρ] L)` | roundoff; empty unless `Options.obs_exact` |
+| `log_z_2beta` | `log Tr[ρ† ρ]`, at `2β` | roundoff; empty unless `Options.obs_2beta` |
+| `energies_2beta` | `Tr[ρ† H ρ] / (Tr[ρ† ρ] L)`, at `2β` | roundoff; same condition |
+| `specific_heats_2beta` | `(2β)² (⟨H²⟩ − ⟨H⟩²) / L`, at `2β` | roundoff, less the cancellation in the variance; same condition |
 
 Comparing `energies` against `exact_energies` on the same run measures the
 grid's discretization error directly.
+
+The three `_2beta` columns read `ρ(β)` as its Choi image, a super-MPS over
+the doubled physical space, and use `ρ(β)† ρ(β) = ρ(2β)`. They sit at twice
+each entry of `betas`, so on the exponential grid they land on the next grid
+point and reach one doubling past the coldest state. None of them involves a
+finite difference. A compressed `ρ` is Hermitian only up to its truncation
+error, so `Tr[ρ† H ρ]` agrees with `Tr[ρ H ρ]` to that error.
 
 ## See Also
 

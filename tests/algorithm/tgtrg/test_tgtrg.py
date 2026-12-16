@@ -38,7 +38,7 @@ from alice.algorithm.tgtrg import Artifact, Options, Summary, run
 from alice.algorithm.tgtrg.tgtrg import _build_grid, _derivative
 from alice.network.thermal import thermal_mpo
 
-from .conftest import exact_energy_spinless
+from .conftest import exact_energy_spinless, exact_specific_heat_spinless
 
 
 @pytest.fixture
@@ -73,6 +73,7 @@ class TestOptions:
         assert opts.grid == 'exp'
         assert opts.order == 2
         assert opts.obs_exact is False
+        assert opts.obs_2beta is False
         assert opts.expand_k == 4
         assert opts.expand_alpha is None
 
@@ -87,9 +88,27 @@ class TestOptions:
     @pytest.mark.parametrize('alias,expected', [
         ('exp', 'exp'), ('exponential', 'exp'), ('doubling', 'exp'),
         ('lin', 'lin'), ('linear', 'lin'), ('UNIFORM', 'lin'),
+        ('custom', 'custom'), ('LIST', 'custom'),
     ])
     def test_grid_aliases(self, alias, expected):
-        assert Options(grid=alias).grid == expected
+        assert Options(grid=alias, taus=[0.1]).grid == expected
+
+    @pytest.mark.parametrize('taus', [None, []])
+    def test_custom_grid_needs_taus(self, taus):
+        with pytest.raises(ValueError, match='non-empty list of taus'):
+            Options(grid='custom', taus=taus)
+
+    @pytest.mark.parametrize('bad', [0.0, -0.1])
+    def test_custom_grid_rejects_non_positive_taus(self, bad):
+        with pytest.raises(ValueError, match='positive'):
+            Options(grid='custom', taus=[0.1, bad], n_steps=4)
+
+    def test_custom_phase_cannot_start_before_the_taylor_state(self):
+        with pytest.raises(ValueError, match='before the Taylor state'):
+            Options(grid='custom', taus=[0.1] * 5, n_steps=4)
+
+    def test_taus_are_ignored_on_other_grids(self):
+        assert Options(grid='lin', taus=[-1.0]).taus == [-1.0]
 
     def test_unknown_scheme_is_rejected(self):
         with pytest.raises(ValueError, match='scheme'):
@@ -129,6 +148,13 @@ class TestOptions:
         opts = Options(scheme='1sp', grid='lin', tau=0.05, n_steps=8, order=1,
                        max_bond=64, expand_k=8, expand_alpha=8, krylov_dim=12,
                        obs_exact=True, save_artifacts_every=2)
+        path = tmp_path / 'tgtrg.toml'
+        opts.to_toml(path, section='tgtrg')
+        assert Options.load_toml(path, section='tgtrg') == opts
+
+    def test_toml_roundtrip_of_a_custom_schedule(self, tmp_path):
+        opts = Options(grid='custom', taus=[0.05, 0.1, 0.2, 0.4], n_steps=17,
+                       obs_2beta=True)
         path = tmp_path / 'tgtrg.toml'
         opts.to_toml(path, section='tgtrg')
         assert Options.load_toml(path, section='tgtrg') == opts
@@ -174,6 +200,22 @@ class TestGrid:
         grid = _build_grid(self._state(3.0, 2),
                            Options(grid='lin', tau_0=1.0, tau=1.0, n_steps=3))
         assert grid == [(4.0, 1.0)]
+
+    def test_custom_grid_follows_the_list(self):
+        grid = _build_grid(self._state(1.0, 2),
+                           Options(grid='custom', taus=[0.5, 0.25, 1.0], n_steps=5))
+        assert grid == [(1.5, 0.5), (1.75, 0.25), (2.75, 1.0)]
+
+    def test_custom_grid_resumes_mid_phase(self):
+        """The phase is anchored on `n_steps`, so a later state skips the head."""
+        grid = _build_grid(self._state(1.75, 4),
+                           Options(grid='custom', taus=[0.5, 0.25, 1.0], n_steps=5))
+        assert grid == [(2.75, 1.0)]
+
+    def test_custom_grid_rejects_a_state_before_the_phase(self):
+        with pytest.raises(ValueError, match='n_steps = 4'):
+            _build_grid(self._state(1.0, 1),
+                        Options(grid='custom', taus=[0.5, 0.25, 1.0], n_steps=5))
 
 
 # ---------------------------------------------------------------------------
@@ -256,6 +298,26 @@ class TestPhysics:
         # while the chain is still hot.
         for u, u_exact in zip(summary.energies[:6], summary.exact_energies[:6]):
             assert u == pytest.approx(u_exact, abs=5e-3)
+
+    def test_doubled_beta_columns_match_the_analytic_values(self, start, tmp_path):
+        """`ρ(β)` read through its Choi image reproduces log Z, u and c_V at 2β."""
+        _, mpo, exact_log_z = start
+        energy = exact_energy_spinless(mpo.L)
+        specific_heat = exact_specific_heat_spinless(mpo.L)
+        summary, _ = _cool(start, tmp_path, obs_2beta=True, n_steps=8)
+
+        assert len(summary.log_z_2beta) == len(summary.betas)
+        for beta, log_z, u, c_v in zip(summary.betas, summary.log_z_2beta,
+                                       summary.energies_2beta,
+                                       summary.specific_heats_2beta):
+            assert log_z == pytest.approx(exact_log_z(2 * beta), rel=1e-9)
+            assert u == pytest.approx(energy(2 * beta), rel=1e-8)
+            assert c_v == pytest.approx(specific_heat(2 * beta), rel=1e-6, abs=1e-10)
+
+    def test_doubled_beta_lands_on_the_next_exponential_point(self, start, tmp_path):
+        """On the doubling grid, `2β_k = β_{k+1}`, so the two log Z columns meet."""
+        summary, _ = _cool(start, tmp_path, obs_2beta=True, n_steps=6)
+        assert summary.log_z_2beta[:-1] == pytest.approx(summary.log_z[1:], rel=1e-9)
 
     def test_linear_grid_sharpens_the_finite_differences(self, start, tmp_path):
         """On a uniform grid the derivative error drops to the step size."""
@@ -390,6 +452,9 @@ class TestRun:
         """A run pays for nothing but the cooling unless asked."""
         summary, _ = _cool(start, tmp_path, n_steps=2)
         assert summary.exact_energies == []
+        assert summary.log_z_2beta == []
+        assert summary.energies_2beta == []
+        assert summary.specific_heats_2beta == []
 
     def test_cools_the_input_state_in_place(self, start, tmp_path):
         """The density matrix is cooled in place and handed back.
@@ -531,6 +596,65 @@ class TestStackedSchedule:
         # The energy from the grid is continuous across the boundary.
         assert cold.energies[8] == pytest.approx(cold.exact_energies[8], abs=5e-2)
 
+    def test_custom_phase_continues_the_exponential_one(self, start, tmp_path):
+        """A custom list picks up where the doubling stopped, one history."""
+        _, mpo, exact_log_z = start
+        taus = [0.1, 0.2, 0.4, 0.3]
+
+        hot, mid = _cool(start, tmp_path, n_steps=6)
+        cold, final = run(mid, mpo, Options(
+            grid='custom', taus=taus, n_steps=6 + len(taus),
+            checkpoint_dir=str(tmp_path), save_artifacts=False))
+
+        assert final.step == 10
+        assert cold.betas[:7] == pytest.approx(hot.betas)
+        assert cold.taus[7:] == pytest.approx(taus)
+        expected = [mid.beta + sum(taus[:k + 1]) for k in range(len(taus))]
+        assert cold.betas[7:] == pytest.approx(expected)
+        for beta, log_z in zip(cold.betas, cold.log_z):
+            assert log_z == pytest.approx(exact_log_z(beta), rel=1e-8)
+
+    def test_interrupted_custom_phase_resumes_on_its_list(self, start, tmp_path):
+        """Stopping a custom phase midway and resuming it changes nothing."""
+        _, mpo, _ = start
+        taus = [0.1, 0.2, 0.4, 0.3]
+        split, whole = tmp_path / 'split', tmp_path / 'whole'
+
+        _cool(start, split, n_steps=3)
+        _, mid = _cool(start, whole, n_steps=3)
+        mid_split = copy.deepcopy(mid)
+
+        direct, _ = run(mid, mpo, Options(
+            grid='custom', taus=taus, n_steps=7,
+            checkpoint_dir=str(whole), save_artifacts=False))
+
+        # The same phase, interrupted after two of its four steps: the first
+        # call stops early, the second carries the full list to its end.
+        _, partial = run(mid_split, mpo, Options(
+            grid='custom', taus=taus[:2], n_steps=5,
+            checkpoint_dir=str(split), save_artifacts=False))
+        resumed, final = run(partial, mpo, Options(
+            grid='custom', taus=taus, n_steps=7,
+            checkpoint_dir=str(split), save_artifacts=False))
+
+        assert final.step == 7
+        assert resumed.betas == pytest.approx(direct.betas)
+        assert resumed.taus == pytest.approx(direct.taus)
+        assert resumed.log_z == pytest.approx(direct.log_z, rel=1e-10)
+
+    def test_resume_rejects_a_list_from_another_phase(self, start, tmp_path):
+        """Recorded increments that disagree with the list are refused."""
+        _, mpo, _ = start
+        _, mid = _cool(start, tmp_path, n_steps=3)
+        _, partial = run(mid, mpo, Options(
+            grid='custom', taus=[0.1, 0.2], n_steps=5,
+            checkpoint_dir=str(tmp_path), save_artifacts=False))
+
+        with pytest.raises(ValueError, match='different phase'):
+            run(partial, mpo, Options(
+                grid='custom', taus=[0.3, 0.2, 0.4], n_steps=6,
+                checkpoint_dir=str(tmp_path), save_artifacts=False))
+
 
 # ---------------------------------------------------------------------------
 # Checkpoints and artifacts
@@ -666,6 +790,45 @@ class TestCheckpointing:
         assert len(summary.exact_energies) == 6
         assert all(math.isnan(u) for u in summary.exact_energies[:4])
         assert not any(math.isnan(u) for u in summary.exact_energies[4:])
+
+    def test_doubled_beta_columns_survive_a_resume(self, start, tmp_path):
+        """A resumed run reproduces the 2β columns of an uninterrupted one."""
+        state, mpo, _ = start
+        split, whole = tmp_path / 'split', tmp_path / 'whole'
+
+        _, half = run(copy.deepcopy(state), mpo, Options(
+            tau_0=state.beta, n_steps=3, obs_2beta=True,
+            checkpoint_dir=str(split), save_artifacts=False))
+        resumed, _ = run(half, mpo, Options(
+            tau_0=state.beta, n_steps=6, obs_2beta=True,
+            checkpoint_dir=str(split), save_artifacts=False))
+        direct, _ = run(copy.deepcopy(state), mpo, Options(
+            tau_0=state.beta, n_steps=6, obs_2beta=True,
+            checkpoint_dir=str(whole), save_artifacts=False))
+
+        assert resumed.log_z_2beta == pytest.approx(direct.log_z_2beta, rel=1e-10)
+        assert resumed.energies_2beta == pytest.approx(direct.energies_2beta, rel=1e-8)
+        assert resumed.specific_heats_2beta == pytest.approx(
+            direct.specific_heats_2beta, rel=1e-6)
+
+    def test_doubled_beta_columns_are_padded_when_the_history_lacks_them(
+        self, start, tmp_path, caplog
+    ):
+        """Turning `obs_2beta` on mid-run backfills NaN, and says so."""
+        state, mpo, _ = start
+        _, mid = _cool(start, tmp_path, n_steps=3)
+
+        with caplog.at_level('WARNING'):
+            summary, _ = run(mid, mpo, Options(
+                tau_0=state.beta, n_steps=5, obs_2beta=True,
+                checkpoint_dir=str(tmp_path), save_artifacts=False))
+
+        assert '2β energies' in caplog.text
+        for column in (summary.log_z_2beta, summary.energies_2beta,
+                       summary.specific_heats_2beta):
+            assert len(column) == 6
+            assert all(math.isnan(v) for v in column[:4])
+            assert not any(math.isnan(v) for v in column[4:])
 
     def test_environment_disk_cache_is_cleaned_up(self, start, tmp_path):
         """The run-specific cache subdirectory does not outlive the run."""

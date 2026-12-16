@@ -242,6 +242,196 @@ def _observe_thermal(rho, observable: Union[MPO, Sequence[Tensor]]) -> float:
     return (sign_num * sign_den) * math.exp(log_num - log_den)
 
 
+# ---------------------------------------------------------------------------
+# Choi (doubled-β) observation path
+# ---------------------------------------------------------------------------
+
+# Einsum letters for the operator layers of a Choi sweep. Layer `k` has left
+# bond `_LAYER_LEFT[k]` and right bond `_LAYER_RIGHT[k]`; the physical chain
+# runs `r` (bra) through `_PHYS_MID` to `x` (ket). Uppercase keeps the layer
+# bonds clear of the bra/ket letters `a, b, c, d` and the spectator `s`.
+_LAYER_LEFT = 'ABCDEFGH'
+_LAYER_RIGHT = 'IJKLMNOP'
+_PHYS_MID = 'efghijk'
+_MAX_LAYERS = len(_LAYER_LEFT)
+
+
+def _choi_sweep(rho, layers: Sequence[MPO]) -> float:
+    """Contract `⟨⟨ρ|(O_1 ⋯ O_n ⊗ 1)|ρ⟩⟩` on the internal tensors of `rho`.
+
+    The density matrix is read as its Choi image, a super-MPS whose site
+    tensors carry two physical axes. Every layer acts on `phys_in`, the same
+    axis `NormalMPO.__matmul__` contracts on its left operand, while
+    `phys_out` is a spectator closed directly from ket to bra. The
+    environment has axes `(bra, o_1, …, o_n, ket)`, and each site is absorbed
+    by one two-tensor `einsum` per operand: ket first, then the layers from
+    `O_n` (nearest the ket) to `O_1`, then the bra.
+
+    Neither `rho.log_scale` nor any layer's scale enters: the value is that of
+    the unit-normed tensors as stored.
+
+    Parameters
+    ----------
+    rho:
+        Density matrix as a `NormalMPO`.
+    layers:
+        Operator MPOs, of the same length as `rho`, ordered from bra to ket.
+
+    Returns
+    -------
+    float
+        The real part of the contracted scalar, Bridge weight included.
+    """
+    n = len(layers)
+    left = _LAYER_LEFT[:n]
+    right = _LAYER_RIGHT[:n]
+    # Physical letters from the bra (`r`) to the ket (`x`); with no layers the
+    # bra and ket `phys_in` are contracted directly against each other.
+    phys = 'r' + _PHYS_MID[:max(n - 1, 0)] + ('x' if n > 0 else '')
+
+    # Left boundary: an identity on ρ's trivial left bond, its IN axis facing
+    # the bra and its OUT axis facing the ket, with one OUT axis inserted per
+    # layer for that layer's (IN) left bond.
+    E = identity(rho[0].indices[0])
+    E.retag([0, 1], [rho[0].itags[0], rho[0].itags[0]])
+    for k, layer in enumerate(layers):
+        E.insert_index(k + 1, direction=Direction.OUT, itag=layer[0].itags[0])
+    # E axes: (a=bra, o_1 … o_n, b=ket)
+
+    for i in range(rho.L):
+        bonds = left
+        # Absorb the ket: contract `b`, open `d`, its phys_in and the spectator.
+        E = einsum(f'a{bonds}b,bd{phys[n]}s->a{bonds}d{phys[n]}s', E, rho[i])
+        # Absorb the layers from the ket side inward, each one moving the open
+        # physical axis one step toward the bra.
+        for k in range(n - 1, -1, -1):
+            out_bonds = bonds[:k] + right[k] + bonds[k + 1:]
+            E = einsum(
+                f'a{bonds}d{phys[k + 1]}s,{left[k]}{right[k]}{phys[k]}{phys[k + 1]}'
+                f'->a{out_bonds}d{phys[k]}s',
+                E, layers[k][i],
+            )
+            bonds = out_bonds
+        # Absorb the bra, closing its phys_in against the chain and the
+        # spectator phys_out against the ket's.
+        E = einsum(f'a{bonds}d{phys[0]}s,ac{phys[0]}s->c{bonds}d', E, rho[i].conj())
+
+    return _real_scalar(E, '⟨⟨ρ|O|ρ⟩⟩')
+
+
+def choi_log_norm(rho) -> float:
+    """Return `log Tr[ρ† ρ]`, the log squared norm of the Choi image of `ρ`.
+
+    For a thermal density matrix `ρ(β) = e^{-βH}` this is `log Z(2β)`, read
+    off `ρ(β)` without cooling any further. The scale tracked in
+    `rho.log_scale` is folded in additively, so the value stays finite far
+    outside float64 range.
+
+    Parameters
+    ----------
+    rho:
+        Density matrix as a `NormalMPO`.
+
+    Returns
+    -------
+    float
+        `log Tr[ρ† ρ]`.
+
+    Raises
+    ------
+    ZeroDivisionError
+        If `Tr[ρ† ρ]` is not positive, which no nonzero `ρ` allows.
+    """
+    raw = _choi_sweep(rho, [])
+    if raw <= 0.0:
+        raise ZeroDivisionError(
+            f"Tr[ρ† ρ] = {raw!r} is not positive; the density matrix vanishes"
+        )
+    return 2.0 * rho.log_scale + math.log(raw)
+
+
+def observe_choi(rho, *observables: Union[MPO, Sequence[Tensor]]) -> float:
+    """Compute `Tr[ρ† O_1 ⋯ O_n ρ] / Tr[ρ† ρ]` on the Choi image of `ρ`.
+
+    For a thermal density matrix `ρ(β) = e^{-βH}` this is the expectation
+    value of `O_1 ⋯ O_n` at inverse temperature `2β`, since `ρ(β)† ρ(β) =
+    ρ(2β)`. Reading `2β` off `ρ(β)` is the standard way to measure an XTRG or
+    TgTRG run: the state at half the temperature needs a smaller bond
+    dimension than the one it stands in for, and the measurement extends one
+    doubling past the coldest density matrix the run produced.
+
+    Each observable acts on `phys_in` of the ket copy of `ρ`, so several of
+    them form the operator product in the order given; passing the
+    Hamiltonian twice gives `⟨H²⟩` at `2β`, and with it the specific heat
+    from the energy variance. The scale of `ρ` cancels from the ratio, so
+    only the observables' own scales are combined, in log space.
+
+    Parameters
+    ----------
+    rho:
+        Density matrix as a `NormalMPO`.
+    *observables:
+        One or more observables, each an `MPO` (or a plain sequence of MPO
+        site tensors) of the same length as `rho`, ordered from bra to ket.
+
+    Returns
+    -------
+    float
+        `Tr[ρ† O_1 ⋯ O_n ρ] / Tr[ρ† ρ]`.
+
+    Raises
+    ------
+    ValueError
+        If no observable is given, if more than eight are, if an observable
+        has a different length from `rho`, or if the value has a
+        non-negligible imaginary part.
+    ZeroDivisionError
+        If `Tr[ρ† ρ]` is not positive.
+
+    Notes
+    -----
+    A compressed `ρ` is Hermitian only up to its truncation error, and the
+    Choi inner product pairs the ket with `ρ†`. The numerator is therefore
+    `Tr[ρ† O ρ]`, which agrees with `Tr[ρ O ρ]` to that error, and the
+    denominator `‖ρ‖²` is positive by construction.
+    """
+    from .thermal import NormalMPO
+
+    if not observables:
+        raise ValueError("observe_choi needs at least one observable")
+    if len(observables) > _MAX_LAYERS:
+        raise ValueError(
+            f"observe_choi supports at most {_MAX_LAYERS} observables, "
+            f"got {len(observables)}"
+        )
+
+    layers = []
+    log_layers = 0.0
+    for O in observables:
+        if not isinstance(O, MPO):
+            O = MPO(list(O))
+        if len(O) != rho.L:
+            raise ValueError(
+                f"rho and observable must have the same length, got {rho.L} and {len(O)}"
+            )
+        O_norm = NormalMPO.from_mpo(O)
+        log_layers += O_norm.log_scale
+        layers.append(O_norm)
+
+    raw_den = _choi_sweep(rho, [])
+    if raw_den <= 0.0:
+        raise ZeroDivisionError(
+            f"Tr[ρ† ρ] = {raw_den!r} is not positive; cannot compute expectation value"
+        )
+    raw_num = _choi_sweep(rho, layers)
+    if raw_num == 0.0:
+        return 0.0
+
+    return math.copysign(1.0, raw_num) * math.exp(
+        math.log(abs(raw_num)) - math.log(raw_den) + log_layers
+    )
+
+
 def _observe_mps(
     mps: Union[MPS, Sequence[Tensor]],
     mpo: Union[MPO, Sequence[Tensor]],

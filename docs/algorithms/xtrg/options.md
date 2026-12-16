@@ -30,6 +30,8 @@ n_steps      = 20
 max_bond     = 64
 trunc_thresh = 1e-12
 n_sweeps     = 4
+obs_exact    = true             # requires run(state, opts, mpo)
+obs_2beta    = true             # likewise
 ```
 
 ## See Also

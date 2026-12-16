@@ -32,6 +32,32 @@ merged history records no marker of where the options changed, and the `u` /
 `c_V` finite differences spanning the junction mix both accuracies — copy the
 checkpoint directory beforehand to keep the original series for comparison.
 
+## The Exact Energy
+
+With `Options.obs_exact` enabled (and the Hamiltonian passed to `run()`),
+`exact_energies` holds `Tr[ρH] / (Tr[ρ] L)` at each entry of `betas`. It
+involves no finite difference, so comparing it against `energies` on the same
+run measures the `ln 2` discretization error of the doubling grid.
+
+## The 2β columns
+
+With `Options.obs_2beta` enabled (and the Hamiltonian passed to `run()`),
+`log_z_2beta`, `energies_2beta` and `specific_heats_2beta` are read off each
+`ρ(β_n)` through its Choi image, a super-MPS over the doubled physical space,
+using `ρ(β)† ρ(β) = ρ(2β)`:
+
+| Column | Source |
+|--------|--------|
+| `log_z_2beta` | `log Tr[ρ† ρ]` |
+| `energies_2beta` | `Tr[ρ† H ρ] / (Tr[ρ† ρ] L)` |
+| `specific_heats_2beta` | `(2β)² (⟨H²⟩ − ⟨H⟩²) / L` |
+
+They sit at twice each entry of `betas`, which on the doubling grid is the
+next grid point, and reach one doubling past `β_max`. The energy and specific
+heat involve no finite difference, so they avoid the `ln 2` discretization
+error of `energies` and `specific_heats`. A compressed `ρ` is Hermitian only up
+to its truncation error, so `Tr[ρ† H ρ]` agrees with `Tr[ρ H ρ]` to that error.
+
 ## See Also
 
 - [Artifact](artifact.md) — density-matrix snapshot at one cooling step.
