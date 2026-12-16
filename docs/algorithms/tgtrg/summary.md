@@ -28,8 +28,8 @@ unset). Serialization version is `1` (no density matrix in the payload).
 `thermal.ckpt` is also where a resumed or continued run recovers its β/log Z
 history from, and `finished` is `False` on the mid-run snapshots. A continued
 run appends to that history, so a single summary may merge segments computed
-under different options — the two phases of a stacked exponential-then-linear
-schedule, or a second pass at a larger `max_bond`. `taus` is the one column
+under different options — the phases of a stacked exponential-then-linear or
+exponential-then-custom schedule, or a second pass at a larger `max_bond`. `taus` is the one column
 that records where the step size changed; the `u` and `c_V` finite differences
 spanning a junction mix both spacings, and are correspondingly worse there.
 
