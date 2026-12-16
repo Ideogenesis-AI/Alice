@@ -127,7 +127,7 @@ from typing import List, Optional, Tuple
 
 from nicole import deserialize as _deserialize_tensor
 
-from alice.network import MPO, observe
+from alice.network import MPO, choi_log_norm, observe, observe_choi
 from alice.network.thermal import NormalMPO
 
 from ..interface import AlgorithmOptions, AlgorithmSummary
@@ -325,6 +325,15 @@ class Options(AlgorithmOptions):
         Off by default so a cooling run pays for nothing but the cooling;
         on, it is the natural cross-check against the finite-difference `u`,
         which carries the discretization error of the grid.
+    obs_2beta:
+        If `True`, read the thermodynamics at `2β` off `ρ(β)` after every
+        step, through its Choi image: `log Z(2β) = log Tr[ρ† ρ]`, and the
+        energy and its variance from `Tr[ρ† H ρ]` and `Tr[ρ† H² ρ]`. Recorded
+        as `Summary.log_z_2beta`, `energies_2beta`, and
+        `specific_heats_2beta`. The specific heat comes from the energy
+        variance, free of finite differences. Off by default; the `H²`
+        contraction costs about one cooling sweep's worth of environment
+        updates with the Hamiltonian's bond dimension squared.
     env_cache_dir:
         Root directory for environment disk caching. When set, `run()`
         creates a unique subdirectory inside it (first 8 hex characters of a
@@ -377,6 +386,7 @@ class Options(AlgorithmOptions):
     krylov_dim: int = 16
     krylov_tol: float = 1e-12
     obs_exact: bool = False
+    obs_2beta: bool = False
     env_cache_dir: Optional[str] = None
     env_async_io: bool = True
     env_window: int = 2
@@ -451,6 +461,17 @@ class Summary(AlgorithmSummary):
         `Tr[ρH] / (Tr[ρ] L)`, recorded only when `Options.obs_exact` is
         enabled, and empty otherwise. Free of the grid's discretization
         error, so comparing it against `energies` measures that error.
+    log_z_2beta:
+        `log Z(2β) = log Tr[ρ(β)† ρ(β)]`, aligned with `betas` but sitting at
+        twice each entry. Recorded only when `Options.obs_2beta` is enabled,
+        and empty otherwise.
+    energies_2beta:
+        Internal energy per site at `2β`, `Tr[ρ† H ρ] / (Tr[ρ† ρ] L)`. Same
+        alignment and condition as `log_z_2beta`.
+    specific_heats_2beta:
+        Specific heat per site at `2β`, `(2β)² (⟨H²⟩ − ⟨H⟩²) / L` from the
+        energy variance on the Choi image. Same alignment and condition as
+        `log_z_2beta`.
     discarded_weights:
         Per-step discarded weight at the mid-chain bond (`'2s'` and `'1sp'`;
         `0.0` entries for `'1s'`, which never truncates). One entry per step,
@@ -475,6 +496,9 @@ class Summary(AlgorithmSummary):
     specific_heats: List[float] = field(default_factory=list)
     entropies: List[float] = field(default_factory=list)
     exact_energies: List[float] = field(default_factory=list)
+    log_z_2beta: List[float] = field(default_factory=list)
+    energies_2beta: List[float] = field(default_factory=list)
+    specific_heats_2beta: List[float] = field(default_factory=list)
     discarded_weights: List[float] = field(default_factory=list)
     krylov_errors: List[float] = field(default_factory=list)
     max_bonds: List[int] = field(default_factory=list)
@@ -499,6 +523,9 @@ class Summary(AlgorithmSummary):
             'specific_heats': self.specific_heats,
             'entropies': self.entropies,
             'exact_energies': self.exact_energies,
+            'log_z_2beta': self.log_z_2beta,
+            'energies_2beta': self.energies_2beta,
+            'specific_heats_2beta': self.specific_heats_2beta,
             'discarded_weights': self.discarded_weights,
             'krylov_errors': self.krylov_errors,
             'max_bonds': self.max_bonds,
@@ -542,6 +569,9 @@ class Summary(AlgorithmSummary):
             specific_heats=list(data['specific_heats']),
             entropies=list(data['entropies']),
             exact_energies=list(data.get('exact_energies', [])),
+            log_z_2beta=list(data.get('log_z_2beta', [])),
+            energies_2beta=list(data.get('energies_2beta', [])),
+            specific_heats_2beta=list(data.get('specific_heats_2beta', [])),
             discarded_weights=list(data.get('discarded_weights', [])),
             krylov_errors=list(data.get('krylov_errors', [])),
             max_bonds=[int(b) for b in data.get('max_bonds', [])],
@@ -771,6 +801,56 @@ def _compute_observables(
     return free_energies, energies, specific_heats, entropies
 
 
+def _measure_2beta(
+    rho: NormalMPO,
+    mpo: MPO,
+    beta: float,
+) -> Tuple[float, float, float]:
+    """Read `log Z`, `u` and `c_V` at `2β` off the Choi image of `ρ(β)`.
+
+    Parameters
+    ----------
+    rho:
+        Density matrix `ρ(β)`.
+    mpo:
+        Hamiltonian MPO.
+    beta:
+        Inverse temperature of `rho`.
+
+    Returns
+    -------
+    float
+        `log Z(2β) = log Tr[ρ† ρ]`.
+    float
+        Internal energy per site at `2β`.
+    float
+        Specific heat per site at `2β`, from the energy variance.
+    """
+    L = rho.L
+    energy = observe_choi(rho, mpo)
+    energy_sq = observe_choi(rho, mpo, mpo)
+    # c_V = β² (⟨H²⟩ − ⟨H⟩²) / L at the doubled inverse temperature.
+    specific_heat = (2.0 * beta) ** 2 * (energy_sq - energy * energy) / L
+    return choi_log_norm(rho), energy / L, specific_heat
+
+
+def _record_measurements(
+    history: _History,
+    rho: NormalMPO,
+    mpo: MPO,
+    beta: float,
+    opts: Options,
+) -> None:
+    """Append the optional per-β measurements the options ask for."""
+    if opts.obs_exact:
+        history.exact_energies.append(observe(rho, mpo) / rho.L)
+    if opts.obs_2beta:
+        log_z, u, c_v = _measure_2beta(rho, mpo, beta)
+        history.log_z_2beta.append(log_z)
+        history.energies_2beta.append(u)
+        history.specific_heats_2beta.append(c_v)
+
+
 # ---------------------------------------------------------------------------
 # Trace sign guard
 # ---------------------------------------------------------------------------
@@ -821,7 +901,7 @@ def _atomic_torch_save(payload: dict, path: Path) -> None:
 class _History:
     """The per-step records a run accumulates, kept together for brevity.
 
-    `run` threads these six lists through every step, checkpoint write and
+    `run` threads these lists through every step, checkpoint write and
     summary build; bundling them keeps the signatures of those helpers from
     turning into parameter lists nobody can read.
     """
@@ -831,6 +911,9 @@ class _History:
         self.taus: List[float] = []
         self.log_z: List[float] = []
         self.exact_energies: List[float] = []
+        self.log_z_2beta: List[float] = []
+        self.energies_2beta: List[float] = []
+        self.specific_heats_2beta: List[float] = []
         self.discarded_weights: List[float] = []
         self.krylov_errors: List[float] = []
         self.max_bonds: List[int] = []
@@ -850,6 +933,9 @@ class _History:
             specific_heats=specific_heats,
             entropies=entropies,
             exact_energies=list(self.exact_energies),
+            log_z_2beta=list(self.log_z_2beta),
+            energies_2beta=list(self.energies_2beta),
+            specific_heats_2beta=list(self.specific_heats_2beta),
             discarded_weights=list(self.discarded_weights),
             krylov_errors=list(self.krylov_errors),
             max_bonds=list(self.max_bonds),
@@ -963,6 +1049,12 @@ def _resume_history(state: Artifact, ckpt_dir: Path, opts: Options) -> _History:
 
     if opts.obs_exact:
         history.exact_energies = _recover_column(past.exact_energies, k, 'exact energies')
+    if opts.obs_2beta:
+        history.log_z_2beta = _recover_column(past.log_z_2beta, k, '2β log Z values')
+        history.energies_2beta = _recover_column(past.energies_2beta, k, '2β energies')
+        history.specific_heats_2beta = _recover_column(
+            past.specific_heats_2beta, k, '2β specific heats',
+        )
 
     return history
 
@@ -1206,6 +1298,7 @@ def run(
     logger.info("  krylov dim / tol  : %d / %.2e", opts.krylov_dim, opts.krylov_tol)
     logger.info("  taylor order      : %d", opts.taylor_order)
     logger.info("  exact observables : %s", opts.obs_exact)
+    logger.info("  2β observables    : %s", opts.obs_2beta)
     if opts.checkpoint_dir is not None:
         logger.info("  checkpoint dir    : %s", _ckpt)
     if _cache is not None:
@@ -1243,8 +1336,7 @@ def run(
         _ensure_positive_trace(sign, state.beta)
         history.log_z.append(lz)
         history.max_bonds.append(max(rho.bond_dims))
-        if opts.obs_exact:
-            history.exact_energies.append(observe(rho, mpo) / L)
+        _record_measurements(history, rho, mpo, state.beta, opts)
         logger.info("  β = %.6g,  log Z = %+.8g", state.beta, lz)
     else:
         history = _resume_history(state, _ckpt, opts)
@@ -1277,12 +1369,15 @@ def run(
             history.max_bonds.append(max(rho.bond_dims))
             history.discarded_weights.append(dw)
             history.krylov_errors.append(err)
-            if opts.obs_exact:
-                history.exact_energies.append(observe(rho, mpo) / L)
+            _record_measurements(history, rho, mpo, beta, opts)
 
             logger.info("  β = %.6g,  log Z = %+.8g,  D = %d,  "
                         "krylov err = %.4e,  dw = %.4e",
                         beta, lz, history.max_bonds[-1], err, dw)
+            if opts.obs_2beta:
+                logger.info("  2β = %.6g,  log Z = %+.8g,  u = %+.8g,  c_V = %.8g",
+                            2.0 * beta, history.log_z_2beta[-1],
+                            history.energies_2beta[-1], history.specific_heats_2beta[-1])
 
             _save_thermal(history.summary(L, step=k, finished=False), _ckpt)
             artifact = Artifact(rho=rho, beta=beta, step=k)
