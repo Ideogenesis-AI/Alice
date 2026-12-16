@@ -25,7 +25,7 @@ algorithm-specific logic. No DMRG or MPS imports appear here.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 import pytest
 
@@ -43,6 +43,7 @@ class _ConcreteOptions(AlgorithmOptions):
     label: str = "test"
     flag: bool = True
     extra: Optional[int] = None   # None → omitted in TOML output
+    values: Optional[List[float]] = None
 
 
 @dataclass
@@ -116,6 +117,17 @@ class TestAlgorithmOptions:
         _ConcreteOptions().to_toml(path, section='good')
         with pytest.raises(KeyError):
             _ConcreteOptions.load_toml(path, section='nonexistent')
+
+    def test_to_toml_round_trips_a_list(self, tmp_path):
+        """A list field is written as a TOML array and read back as a list."""
+        path = tmp_path / 'opts.toml'
+        original = _ConcreteOptions(values=[0.5, 1e-3, 2.0])
+        original.to_toml(path)
+        assert _ConcreteOptions.load_toml(path).values == [0.5, 1e-3, 2.0]
+
+    def test_to_toml_rejects_a_nested_list(self, tmp_path):
+        with pytest.raises(TypeError, match='unsupported element'):
+            _ConcreteOptions(values=[[1.0]]).to_toml(tmp_path / 'opts.toml')
 
 
 # ---------------------------------------------------------------------------
