@@ -66,12 +66,14 @@ Thermodynamic observables (log Z, f, u, c_V, S) are extracted at each
 cooling step using log-β finite differences, which give uniform accuracy
 across the exponentially spaced temperature grid.
 
-With `Options.obs_2beta`, each `ρ(β)` is also measured at `2β` through its
-Choi image, using `ρ(β)† ρ(β) = ρ(2β)`: log Z, and u and c_V from the
-energy and its variance, free of finite differences. The squaring never
-refers back to `H`, so the Hamiltonian is passed to `run()` only for this:
+With `Options.obs_exact`, u is also measured directly as `Tr[ρH] / Tr[ρ]`
+at each β. With `Options.obs_2beta`, each `ρ(β)` is also measured at `2β`
+through its Choi image, using `ρ(β)† ρ(β) = ρ(2β)`: log Z, and u and c_V
+from the energy and its variance, free of finite differences. The squaring
+never refers back to `H`, so the Hamiltonian is passed to `run()` only for
+these:
 
-    opts = xtrg.Options(tau_0=2 ** -12, n_steps=20, obs_2beta=True)
+    opts = xtrg.Options(tau_0=2 ** -12, n_steps=20, obs_exact=True, obs_2beta=True)
     summary, artifact = xtrg.run(xtrg.Artifact(rho=rho0, beta=opts.tau_0, step=0),
                                  opts, H)
 """
@@ -88,7 +90,7 @@ from typing import Optional, Tuple
 
 from nicole import deserialize as _deserialize_tensor
 
-from alice.network import MPO, choi_log_norm, observe_choi
+from alice.network import MPO, choi_log_norm, observe, observe_choi
 from alice.network.thermal import NormalMPO
 
 from ..interface import AlgorithmOptions, AlgorithmSummary
@@ -257,6 +259,12 @@ class Options(AlgorithmOptions):
         First step index (inclusive) at which `step_XX.ckpt` files are
         written under `artifacts_dir` when `save_artifacts` is `True`.
         Must be `>= 0`.
+    obs_exact:
+        If `True`, measure `u = Tr[ρH] / (Tr[ρ] L)` directly through
+        `observe` after every step, recorded as `Summary.exact_energies`.
+        Requires the Hamiltonian to be passed to `run()`. Off by default;
+        on, it is the natural cross-check against the log-β finite-difference
+        `u`, which carries the `ln 2` discretization error of the grid.
     obs_2beta:
         If `True`, read the thermodynamics at `2β` off `ρ(β)` after every
         step, through its Choi image: `log Z(2β) = log Tr[ρ† ρ]`, and the
@@ -286,6 +294,7 @@ class Options(AlgorithmOptions):
     artifacts_dir: Optional[str] = None
     save_artifacts: bool = True
     save_artifacts_since: int = 0
+    obs_exact: bool = False
     obs_2beta: bool = False
 
     def __post_init__(self) -> None:
@@ -325,6 +334,12 @@ class Summary(AlgorithmSummary):
         differences.
     entropies:
         Entropy per site: S(β_n) = β_n (u(β_n) − f(β_n)).
+    exact_energies:
+        Internal energy per site measured directly as
+        `Tr[ρH] / (Tr[ρ] L)`, aligned with `betas`. Recorded only when
+        `Options.obs_exact` is enabled, and empty otherwise. Free of the
+        grid's discretization error, so comparing it against `energies`
+        measures that error.
     log_z_2beta:
         `log Z(2β_n) = log Tr[ρ(β_n)† ρ(β_n)]`, aligned with `betas` but
         sitting at twice each entry. Recorded only when `Options.obs_2beta`
@@ -354,6 +369,7 @@ class Summary(AlgorithmSummary):
     energies: list[float] = field(default_factory=list)
     specific_heats: list[float] = field(default_factory=list)
     entropies: list[float] = field(default_factory=list)
+    exact_energies: list[float] = field(default_factory=list)
     log_z_2beta: list[float] = field(default_factory=list)
     energies_2beta: list[float] = field(default_factory=list)
     specific_heats_2beta: list[float] = field(default_factory=list)
@@ -377,6 +393,7 @@ class Summary(AlgorithmSummary):
             'energies': self.energies,
             'specific_heats': self.specific_heats,
             'entropies': self.entropies,
+            'exact_energies': self.exact_energies,
             'log_z_2beta': self.log_z_2beta,
             'energies_2beta': self.energies_2beta,
             'specific_heats_2beta': self.specific_heats_2beta,
@@ -419,6 +436,7 @@ class Summary(AlgorithmSummary):
             energies=list(data['energies']),
             specific_heats=list(data['specific_heats']),
             entropies=list(data['entropies']),
+            exact_energies=list(data.get('exact_energies', [])),
             log_z_2beta=list(data.get('log_z_2beta', [])),
             energies_2beta=list(data.get('energies_2beta', [])),
             specific_heats_2beta=list(data.get('specific_heats_2beta', [])),
@@ -534,6 +552,7 @@ class _History:
     def __init__(self) -> None:
         self.betas: list[float] = []
         self.log_z: list[float] = []
+        self.exact_energies: list[float] = []
         self.log_z_2beta: list[float] = []
         self.energies_2beta: list[float] = []
         self.specific_heats_2beta: list[float] = []
@@ -552,6 +571,7 @@ class _History:
             energies=energies,
             specific_heats=specific_heats,
             entropies=entropies,
+            exact_energies=list(self.exact_energies),
             log_z_2beta=list(self.log_z_2beta),
             energies_2beta=list(self.energies_2beta),
             specific_heats_2beta=list(self.specific_heats_2beta),
@@ -605,7 +625,8 @@ def _resume_history(state: Artifact, ckpt_dir: Path, opts: Options) -> _History:
         Resolved checkpoint directory holding `thermal.ckpt`.
     opts:
         Run options: `tau_0` is checked against the first β of the recovered
-        history, and `obs_2beta` selects the optional columns to recover.
+        history, and `obs_exact` and `obs_2beta` select the optional columns
+        to recover.
 
     Returns
     -------
@@ -665,6 +686,8 @@ def _resume_history(state: Artifact, ckpt_dir: Path, opts: Options) -> _History:
     # produced β_1 … β_k.
     history.discarded_weights = list(past.discarded_weights[:k])
 
+    if opts.obs_exact:
+        history.exact_energies = _recover_column(past.exact_energies, k, 'exact energies')
     if opts.obs_2beta:
         history.log_z_2beta = _recover_column(past.log_z_2beta, k, '2β log Z values')
         history.energies_2beta = _recover_column(past.energies_2beta, k, '2β energies')
@@ -946,6 +969,8 @@ def _record_measurements(
     opts: Options,
 ) -> None:
     """Append the optional per-β measurements the options ask for."""
+    if opts.obs_exact:
+        history.exact_energies.append(observe(rho, mpo) / rho.L)
     if opts.obs_2beta:
         log_z, u, c_v = _measure_2beta(rho, mpo, beta)
         history.log_z_2beta.append(log_z)
@@ -1030,7 +1055,8 @@ def run(
         stop at — not a number of additional steps to perform.
     mpo:
         Hamiltonian MPO. The squaring never refers back to `H`, so it is
-        needed only for `opts.obs_2beta`, and ignored otherwise.
+        needed only for `opts.obs_exact` and `opts.obs_2beta`, and ignored
+        otherwise.
 
     Returns
     -------
@@ -1043,8 +1069,8 @@ def run(
     Raises
     ------
     ValueError
-        If `opts.scheme` is not a recognized scheme, if `opts.obs_2beta` is
-        set without `mpo`, if `state.step` is past
+        If `opts.scheme` is not a recognized scheme, if `opts.obs_exact` or
+        `opts.obs_2beta` is set without `mpo`, if `state.step` is past
         `opts.n_steps`, or if `state.step > 0` and the `thermal.ckpt` found
         in `opts.checkpoint_dir` is inconsistent with `state` — because it
         stops before `state.step`, because its β there disagrees with
@@ -1063,9 +1089,10 @@ def run(
             f"XTRG scheme {opts.scheme!r} is recognized but not yet implemented; "
             f"implemented schemes are: {', '.join(sorted(_IMPLEMENTED_SCHEMES))}"
         )
-    if opts.obs_2beta and mpo is None:
+    if (opts.obs_exact or opts.obs_2beta) and mpo is None:
+        asked = 'obs_exact' if opts.obs_exact else 'obs_2beta'
         raise ValueError(
-            "obs_2beta measures the energy at 2β, which needs the Hamiltonian; "
+            f"{asked} measures the energy, which needs the Hamiltonian; "
             "pass it to run() as `mpo`"
         )
 
@@ -1126,6 +1153,7 @@ def run(
     logger.info("  sweeps / step     : %d", opts.n_sweeps)
     logger.info("  fit conv thresh   : %.2e  (relative)", opts.z_tol)
     logger.info("  taylor order      : %d", opts.taylor_order)
+    logger.info("  exact observables : %s", opts.obs_exact)
     logger.info("  2β observables    : %s", opts.obs_2beta)
     if opts.scheme == '1sp':
         alpha_str = str(opts.expand_alpha) if opts.expand_alpha is not None else 'no compression'
