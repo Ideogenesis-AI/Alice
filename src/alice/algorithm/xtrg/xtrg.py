@@ -482,29 +482,36 @@ def _atomic_torch_save(payload: dict, path: Path) -> None:
     lock_path.replace(path)
 
 
-def _build_summary(
-    betas: list[float],
-    log_z: list[float],
-    discarded_weights: list[float],
-    L: int,
-    step: int,
-    finished: bool,
-) -> Summary:
-    """Build a rho-free `Summary` from the current thermodynamic history."""
-    free_energies, energies, specific_heats, entropies = _compute_observables(
-        betas, log_z, L,
-    )
-    return Summary(
-        betas=list(betas),
-        log_z=list(log_z),
-        free_energies=free_energies,
-        energies=energies,
-        specific_heats=specific_heats,
-        entropies=entropies,
-        discarded_weights=list(discarded_weights),
-        finished=finished,
-        n_steps=step,
-    )
+class _History:
+    """The per-step records a run accumulates, kept together for brevity.
+
+    `run` threads these lists through every step, checkpoint write and
+    summary build; bundling them keeps the signatures of those helpers from
+    turning into parameter lists nobody can read.
+    """
+
+    def __init__(self) -> None:
+        self.betas: list[float] = []
+        self.log_z: list[float] = []
+        self.discarded_weights: list[float] = []
+
+    def summary(self, L: int, step: int, finished: bool) -> Summary:
+        """Build a density-matrix-free `Summary` from the history so far."""
+        free_energies, energies, specific_heats, entropies = _compute_observables(
+            self.betas, self.log_z, L,
+        )
+
+        return Summary(
+            betas=list(self.betas),
+            log_z=list(self.log_z),
+            free_energies=free_energies,
+            energies=energies,
+            specific_heats=specific_heats,
+            entropies=entropies,
+            discarded_weights=list(self.discarded_weights),
+            finished=finished,
+            n_steps=step,
+        )
 
 
 def _save_thermal(summary: Summary, ckpt_dir: Path) -> None:
@@ -533,12 +540,8 @@ def _archive_artifact(
         _save_artifact_file(artifact, artifacts_dir)
 
 
-def _resume_history(
-    state: Artifact,
-    ckpt_dir: Path,
-    tau_0: float,
-) -> Tuple[list[float], list[float], list[float]]:
-    """Recover the β/log Z history up to `state.step` from `thermal.ckpt`.
+def _resume_history(state: Artifact, ckpt_dir: Path, opts: Options) -> _History:
+    """Recover the per-step history up to `state.step` from `thermal.ckpt`.
 
     The history is read from `thermal.ckpt` in `ckpt_dir`, where every prior
     call to `run()` wrote it alongside `xtrg.ckpt`. A history reaching past
@@ -553,18 +556,14 @@ def _resume_history(
         Starting density matrix with its `beta` and `step`.
     ckpt_dir:
         Resolved checkpoint directory holding `thermal.ckpt`.
-    tau_0:
-        Initial inverse temperature from the run options, checked against
-        the first β of the recovered history.
+    opts:
+        Run options: `tau_0` is checked against the first β of the recovered
+        history.
 
     Returns
     -------
-    list[float]
-        β values for steps `0 … state.step`.
-    list[float]
-        `log Z` values for steps `0 … state.step`.
-    list[float]
-        Discarded weights for the `state.step` squarings performed so far.
+    _History
+        History covering steps `0 … state.step`.
 
     Raises
     ------
@@ -580,28 +579,29 @@ def _resume_history(
             f"resuming from step {state.step} requires an existing thermal.ckpt "
             f"in {ckpt_dir} to recover the β/log Z history, but none was found"
         )
-    history = Summary.load(thermal_path)
+    past = Summary.load(thermal_path)
 
-    if len(history.betas) <= state.step:
+    if len(past.betas) <= state.step:
         raise ValueError(
-            f"thermal.ckpt at {ckpt_dir} only reaches step {len(history.betas) - 1}, "
+            f"thermal.ckpt at {ckpt_dir} only reaches step {len(past.betas) - 1}, "
             f"but the given state is at step {state.step}; the two are inconsistent"
         )
     # Compare β at the state's own step (not at the end of the history), so a
     # history reaching further can still be truncated back to `state.step`.
-    if not math.isclose(history.betas[state.step], state.beta):
+    if not math.isclose(past.betas[state.step], state.beta):
         raise ValueError(
-            f"thermal.ckpt's β at step {state.step} ({history.betas[state.step]:.6g}) at "
+            f"thermal.ckpt's β at step {state.step} ({past.betas[state.step]:.6g}) at "
             f"{ckpt_dir} does not match the given state's β ({state.beta:.6g}); "
             "the two are inconsistent"
         )
-    if not math.isclose(history.betas[0], tau_0):
+    if not math.isclose(past.betas[0], opts.tau_0):
         raise ValueError(
-            f"thermal.ckpt at {ckpt_dir} was built with τ₀ = {history.betas[0]:.6g}, "
-            f"but the given options specify τ₀ = {tau_0:.6g}; the two are inconsistent"
+            f"thermal.ckpt at {ckpt_dir} was built with τ₀ = {past.betas[0]:.6g}, "
+            f"but the given options specify τ₀ = {opts.tau_0:.6g}; the two are "
+            "inconsistent"
         )
 
-    last = len(history.betas) - 1
+    last = len(past.betas) - 1
     if last > state.step:
         logger.warning(
             "thermal.ckpt reaches step %d; continuing from step %d — the %d later "
@@ -609,13 +609,15 @@ def _resume_history(
             last, state.step, last - state.step,
         )
 
-    return (
-        list(history.betas[:state.step + 1]),
-        list(history.log_z[:state.step + 1]),
-        # One discarded weight per squaring, so `state.step` entries cover
-        # the steps that produced β_0 … β_{state.step}.
-        list(history.discarded_weights[:state.step]),
-    )
+    history = _History()
+    k = state.step
+    history.betas = list(past.betas[:k + 1])
+    history.log_z = list(past.log_z[:k + 1])
+    # One discarded weight per squaring, so `k` entries cover the steps that
+    # produced β_1 … β_k.
+    history.discarded_weights = list(past.discarded_weights[:k])
+
+    return history
 
 
 # ---------------------------------------------------------------------------
@@ -1007,51 +1009,46 @@ def run(state: Artifact, opts: Optional[Options] = None) -> Tuple[Summary, Artif
         # Fresh start: the caller already built ρ(τ₀) (e.g. via thermal_mpo)
         # and handed it in as `state`; this call just records its (β, log Z)
         # as the first grid point.
-        betas: list[float] = [state.beta]
+        history = _History()
+        history.betas.append(state.beta)
         # log_trace() (not log(rho.trace())) keeps log_z finite even when
         # Z(beta) itself would overflow float64 deep into the cooling run.
-        log_abs_z, sign_z = rho.log_trace()
-        _ensure_positive_trace(sign_z, betas[-1])
-        log_z: list[float] = [log_abs_z]
-        discarded_weights: list[float] = []
-        logger.info("  β = %.6g,  log Z = %+.8g", betas[-1], log_z[-1])
+        lz, sign = rho.log_trace()
+        _ensure_positive_trace(sign, state.beta)
+        history.log_z.append(lz)
+        logger.info("  β = %.6g,  log Z = %+.8g", state.beta, lz)
     else:
-        # Resuming: the β/log Z history up to `state.step` lives in
-        # thermal.ckpt, alongside xtrg.ckpt (which is where `state`
-        # itself typically came from). Both files are written together by
-        # every prior call to run(), so history is recovered with a plain
-        # load from `_ckpt`.
-        betas, log_z, discarded_weights = _resume_history(state, _ckpt, opts.tau_0)
+        # Resuming: the history up to `state.step` lives in thermal.ckpt,
+        # alongside xtrg.ckpt (which is where `state` itself typically came
+        # from). Both files are written together by every prior call to
+        # run(), so history is recovered with a plain load from `_ckpt`.
+        history = _resume_history(state, _ckpt, opts)
         logger.info("  resuming from step %d / %d  (β = %.6g,  log Z = %+.8g)",
-                    state.step, opts.n_steps, betas[-1], log_z[-1])
+                    state.step, opts.n_steps, history.betas[-1], history.log_z[-1])
 
-    artifact = Artifact(rho=rho, beta=betas[-1], step=state.step)
+    artifact = Artifact(rho=rho, beta=history.betas[-1], step=state.step)
     _save_checkpoint(artifact, _ckpt)
     _archive_artifact(artifact, opts, _artifacts)
 
     w = len(str(opts.n_steps))
     try:
-        for step in range(state.step, opts.n_steps):
+        for k in range(state.step + 1, opts.n_steps + 1):
+            beta = history.betas[-1] * 2
             logger.info("step %*d / %d: squaring ρ(β=%.6g) → ρ(β=%.6g)",
-                        w, step + 1, opts.n_steps, betas[-1], betas[-1] * 2)
+                        w, k, opts.n_steps, history.betas[-1], beta)
 
             rho, dw = _fit_mpo(rho, rho, opts, _cache)
-            discarded_weights.append(dw)
-            betas.append(betas[-1] * 2)
-            lz, sign_z = rho.log_trace()
-            _ensure_positive_trace(sign_z, betas[-1])
-            log_z.append(lz)
 
-            logger.info("  β = %.6g,  log Z = %+.8g,  dw = %.4e",
-                        betas[-1], lz, dw)
+            history.betas.append(beta)
+            lz, sign = rho.log_trace()
+            _ensure_positive_trace(sign, beta)
+            history.log_z.append(lz)
+            history.discarded_weights.append(dw)
 
-            k = step + 1
-            mid_summary = _build_summary(
-                betas, log_z, discarded_weights, L, step=k, finished=False,
-            )
-            _save_thermal(mid_summary, _ckpt)
+            logger.info("  β = %.6g,  log Z = %+.8g,  dw = %.4e", beta, lz, dw)
 
-            artifact = Artifact(rho=rho, beta=betas[-1], step=k)
+            _save_thermal(history.summary(L, step=k, finished=False), _ckpt)
+            artifact = Artifact(rho=rho, beta=beta, step=k)
             _save_checkpoint(artifact, _ckpt)
             _archive_artifact(artifact, opts, _artifacts)
     finally:
@@ -1063,9 +1060,7 @@ def run(state: Artifact, opts: Optional[Options] = None) -> Tuple[Summary, Artif
 
     logger.info("")
 
-    summary = _build_summary(
-        betas, log_z, discarded_weights, L, step=opts.n_steps, finished=True,
-    )
+    summary = history.summary(L, step=opts.n_steps, finished=True)
     _save_thermal(summary, _ckpt)
 
     # Success path only: drop the mid-run checkpoint so a finished job does
