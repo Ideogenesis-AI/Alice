@@ -962,21 +962,28 @@ def _resume_history(state: Artifact, ckpt_dir: Path, opts: Options) -> _History:
     history.krylov_errors = list(past.krylov_errors[:k])
 
     if opts.obs_exact:
-        recovered = list(past.exact_energies[:k + 1])
-        if len(recovered) != k + 1:
-            # The earlier phase ran without `obs_exact`, so there is nothing
-            # to recover for those steps. Pad, not refuse: the column is a
-            # diagnostic, and the run that wants it should still get it from
-            # here on.
-            logger.warning(
-                "thermal.ckpt holds %d exact energies for %d steps; the earlier "
-                "entries were not measured and are recorded as NaN",
-                len(recovered), k + 1,
-            )
-            recovered = [math.nan] * (k + 1 - len(recovered)) + recovered
-        history.exact_energies = recovered
+        history.exact_energies = _recover_column(past.exact_energies, k, 'exact energies')
 
     return history
+
+
+def _recover_column(values: List[float], k: int, name: str) -> List[float]:
+    """Recover an optional per-β column for steps `0 … k`, padding with NaN.
+
+    An earlier phase may have run without the option that fills the column,
+    leaving nothing to recover for those steps. Pad, not refuse: the column
+    is a measurement on the side, and the run that wants it should still get
+    it from here on.
+    """
+    recovered = list(values[:k + 1])
+    if len(recovered) != k + 1:
+        logger.warning(
+            "thermal.ckpt holds %d %s for %d steps; the earlier entries were "
+            "not measured and are recorded as NaN",
+            len(recovered), name, k + 1,
+        )
+        recovered = [math.nan] * (k + 1 - len(recovered)) + recovered
+    return recovered
 
 
 # ---------------------------------------------------------------------------
