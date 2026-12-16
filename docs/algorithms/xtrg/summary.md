@@ -32,6 +32,13 @@ merged history records no marker of where the options changed, and the `u` /
 `c_V` finite differences spanning the junction mix both accuracies — copy the
 checkpoint directory beforehand to keep the original series for comparison.
 
+## The Exact Energy
+
+With `Options.obs_exact` enabled (and the Hamiltonian passed to `run()`),
+`exact_energies` holds `Tr[ρH] / (Tr[ρ] L)` at each entry of `betas`. It
+involves no finite difference, so comparing it against `energies` on the same
+run measures the `ln 2` discretization error of the doubling grid.
+
 ## The 2β columns
 
 With `Options.obs_2beta` enabled (and the Hamiltonian passed to `run()`),
