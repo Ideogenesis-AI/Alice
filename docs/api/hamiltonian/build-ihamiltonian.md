@@ -9,13 +9,14 @@ Build a Hamiltonian iMPO over a unit cell from a list of `Interaction` objects.
 
 ## Notes
 
-The interactions come from `build_interaction` on a geometry whose `bcx` is `IBC` and whose `lx` is the length of the unit cell, not of a chain. An interaction that reaches past the end of the cell wraps onto the next copy, the way a translation-invariant chain is described by a finite list.
+The interactions come from `build_interaction` on a geometry whose `bcx` is `IBC` and whose `lx` is the length of the unit cell, not of a chain. Every multi-site term is anchored inside `[0, N)`: `leading_site` for `Interaction2Site` and `min(sites)` for `InteractionNSite` must lie in `[0, N)`, while `terminal_site` or `max(sites)` may reach past the end of the cell onto subsequent copies.
 
-The operator is left uncompressed on purpose. The environment solver keys on its automaton structure, start channel first and finish channel last; see [iMPO](../network/impo.md).
+By default (`trunc=None`), `build_ihamiltonian` deduplicates shared `InteractionNSite` prefixes and calls `iMPO.compact({'thresh': 1e-14})`, compressing the interior operator channels while keeping the start and finish channels intact for `boundary_vectors`, `window_mpo`, and VUMPS; see [iMPO](../network/impo.md). Pass `trunc={'thresh': 0}` (without `'nkeep'`) to skip both prefix merging and compression and return the raw automaton.
 
 ## See Also
 
 - [build_interaction](../interaction/build-interaction.md) — produces the `interactions` list.
+- [InteractionNSite](../interaction/interaction-nsite.md) — multi-site interaction windows.
 - [build_hamiltonian](build-hamiltonian.md) — the finite counterpart.
-- [iMPO](../network/impo.md) — returned type.
+- [iMPO](../network/impo.md) — returned type and `compact()` compression method.
 - [vumps.run](../../algorithms/vumps/run.md) — passes this iMPO to the VUMPS solver.
