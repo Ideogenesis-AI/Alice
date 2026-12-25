@@ -20,11 +20,12 @@
 
 from __future__ import annotations
 
+import copy
 import math
 
 import pytest
 import torch
-from nicole import Direction, Tensor, einsum
+from nicole import Direction, Tensor, einsum, identity
 from nicole.index import Index, Sector
 
 from alice.network import (
@@ -746,6 +747,66 @@ class TestIMPOCompact:
 
         assert impo.bond_dims == [8, 8]
         assert observe(mps, window_mpo(impo, 6)) == pytest.approx(ref, abs=1e-12)
+
+    def _long_range_impo(self, couplings, trunc=None):
+        """Build a one-site Heisenberg iMPO with `couplings[r - 1]` at range `r`."""
+        intrs, spc, _ = build_interaction({
+            'geometry': {'lattice': 'chain', 'lx': 1, 'bcx': 'IBC'},
+            'model': {
+                'category': 'bosonic', 'label': 'Heisenberg',
+                'symmetry': 'U1', 'spin': 0.5, 'J': 1.0,
+            },
+        })
+        stretched = []
+        for intr in intrs:
+            # An identity string carries the operator charge across the sites
+            # between the two ends.
+            charge = identity(intr.leading_tnsr.indices[1].flip())
+            string = einsum('ab,rs->abrs', charge, identity(spc))
+            for r, cpl in enumerate(couplings, start=1):
+                term = copy.copy(intr)
+                term.terminal_site = term.leading_site + r
+                term.intermid_tnsr = string
+                term.cpl = intr.cpl * cpl
+                stretched.append(term)
+        return build_ihamiltonian(stretched, 1, spc, trunc=trunc)
+
+    @pytest.mark.parametrize("scale", [1e-8, 1e-5, 1.0, 1e5])
+    def test_compact_keeps_long_range_terms_at_any_scale(self, spin_space, scale):
+        """A small overall coupling does not cut the longest strings short."""
+        couplings = [scale / r**2 for r in range(1, 9)]
+        impo = self._long_range_impo(couplings)
+
+        spc, ops = spin_space
+        mps = init_mps(12, spc, ops, bond_dim=8, seed=3)
+        raw = self._long_range_impo(couplings, trunc={'thresh': 0})
+        ref = observe(mps, window_mpo(raw, 12))
+
+        # Three spin channels on each of the eight ranges, plus start and finish.
+        assert impo.bond_dims == [26]
+        assert observe(mps, window_mpo(impo, 12)) == pytest.approx(ref, rel=1e-10, abs=0)
+
+    @pytest.mark.parametrize("tail, bond_dim", [(1e-3, 26), (1e-5, 26), (1e-8, 23)])
+    def test_compact_keeps_weak_long_range_tail(self, spin_space, tail, bond_dim):
+        """A weak tail survives next to a nearest-neighbor term of order one.
+
+        The tail enters the Gram matrix squared, so `1e-8` is invisible there
+        in double precision although it is well above the default threshold.
+
+        The couplings `J(a + b - 1)` form an anti-triangular matrix, whose
+        smallest singular value scales as `tail**2`. At `1e-8` that one is
+        below the threshold, and its spin triplet is rightly truncated.
+        """
+        couplings = [1.0] + [tail / r**2 for r in range(2, 9)]
+        impo = self._long_range_impo(couplings)
+
+        spc, ops = spin_space
+        mps = init_mps(12, spc, ops, bond_dim=8, seed=3)
+        raw = self._long_range_impo(couplings, trunc={'thresh': 0})
+        ref = observe(mps, window_mpo(raw, 12))
+
+        assert impo.bond_dims == [bond_dim]
+        assert observe(mps, window_mpo(impo, 12)) == pytest.approx(ref, abs=1e-13)
 
     def test_compact_nkeep_caps_interior_bond(self):
         """`nkeep` caps the interior bond dimension so total dim <= nkeep + 2."""
