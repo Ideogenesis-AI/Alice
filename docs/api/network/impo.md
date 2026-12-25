@@ -6,10 +6,12 @@ Infinite matrix product operator: a unit cell of `N` site tensors that tiles the
     options:
       show_source: false
       heading_level: 2
+      members:
+        - compact
 
 ## Notes
 
-A Hamiltonian iMPO is never canonicalized or compressed, unlike an [MPO](mpo.md). It carries the upper-triangular automaton structure the environment solver reads: the first bond sector is the start channel, the last is the finish channel, and both act as the identity on the diagonal. Compressing the operator would mix those channels together and leave the environment fixed point with nothing to key on.
+A Hamiltonian iMPO carries the upper-triangular automaton structure the environment solver reads: offset `0` in the vacuum sector is the start channel, offset `-1` is the finish channel, and both act as the identity on the diagonal. Unlike [MPO](mpo.md), an `iMPO` is not swept into open-boundary canonical form; instead, `iMPO.compact()` compresses only the interior operator channels via block-diagonal gauge transforms `diag(1, M_b, 1)`, leaving both boundary channels, VUMPS fixed-point equations, and finite cuts from `window_mpo` intact.
 
 ## See Also
 
