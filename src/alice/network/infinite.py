@@ -1531,6 +1531,26 @@ def _left_canonicalize_interior(
     )
 
 
+def _triangular_factor(m: Tensor) -> Optional[Tensor]:
+    """Compress `m` over all axes but the first into `R` with `R R^dag = m m^dag`.
+
+    Returns `R` with axes `(bond_IN, col_OUT)`, or `None` when `m` vanishes.
+    """
+    if float(m.norm()) == 0.0:
+        return None
+
+    # `flow='<<'` gives the triangular factor axes `(col_OUT, bond_IN)`, so it
+    # is transposed to bring the bond back to axis 0.
+    _, r = decomp(
+        m, axes=list(range(1, len(m.indices))), mode='QR', itag=_GAUGE_ITAG, flow='<<',
+    )
+    r.permute([1, 0], in_place=True)
+    if r.indices[1].dim == 0:
+        return None
+    r.retag([0, 1], ['_wr_', '_rg_'])
+    return r
+
+
 def _right_gram_factors(
     int_ins: List[Optional[Index]],
     a_blocks: List[Optional[Tensor]],
@@ -1546,94 +1566,77 @@ def _right_gram_factors(
     by iterating a square-root factor `R[i]` (`Y[i] = R[i] R[i]^dag`) via QR
     on `M[i] = [A_L[i] R[i+1], B_L[i]] / sqrt(d[i])`, avoiding squaring the
     condition number of small Hankel singular values.
+
+    Each sweep extends the operator strings accounted for by one unit cell.
+    The sweeps stop once the strings added last are negligible in amplitude
+    relative to the largest `R[i]`, which makes the criterion invariant under
+    `H -> alpha H`.
     """
     N = len(int_ins)
-
-    # We solve the interior Lyapunov equation
-    #   Y[i] = (1 / d[i]) (A_L[i] Y[i+1] A_L[i]^dag + B_L[i] B_L[i]^dag)
-    # in square-root form `Y[i] = R[i] R[i]^dag`. Iterating `R[i]` directly
-    # via QR avoids squaring small singular values down to machine epsilon.
     r_gram: List[Optional[Tensor]] = [None] * N
-    y_prev: List[Optional[Tensor]] = [None] * N
+
+    # Square-root factor of the change in `Y` made by the current sweep. The
+    # Lyapunov map is affine, so the change obeys the homogeneous recursion
+    #   dY[i] = (1 / d[i]) A_L[i] dY[i+1] A_L[i]^dag,
+    # and one factor carried around the cell is enough to follow it.
+    #
+    # Neither `Y` nor `R` can be compared between sweeps for this purpose. A
+    # term of relative strength `w` enters `Y` as `w^2`, so it drops below
+    # roundoff long before it is negligible in the Hamiltonian, and `R` is not
+    # unique when the bond is rank deficient. The factor of the change holds
+    # `w` itself, free of cancellation.
+    carry: Optional[Tensor] = None
+    residual = 0.0
 
     for step in range(1, _IMPO_MAX_SWEEPS + 1):
-        max_diff = 0.0
-
         # Sweep right to left so each site's `R[j]` feeds immediately into
         # its left neighbor during the same pass.
         for i in range(N - 1, -1, -1):
             j = (i + 1) % N
 
+            # No string crosses an empty bond, so the carried change ends here.
             if int_ins[i] is None:
                 r_gram[i] = None
-                y_prev[i] = None
+                carry = None
                 continue
 
             # Stack the two right-hand contributions horizontally along axis 1:
             #   M[i] = [A_L[i] R[j], B_L[i]] / sqrt(d[i]).
             # Here `A_L[i](o, p, r, s)` contracts its right interior bond `p`
             # with `R[j](p, q)` (`q` = Gram column), preserving axis 0 (`int_i`).
+            m_i = b_blocks[i]
             if a_blocks[i] is not None and r_gram[j] is not None:
                 ar = einsum('oprs,pq->oqrs', a_blocks[i], r_gram[j])
                 ar.retag([0, 1, 2, 3], list(_IMPO_TMP_ITAGS))
-                m_i = oplus(ar, b_blocks[i], axes=1)
-            else:
-                m_i = b_blocks[i]
+                m_i = oplus(ar, m_i, axes=1)
+            r_gram[i] = _triangular_factor(m_i * (1.0 / sqrt_d[i]))
 
-            m_i = m_i * (1.0 / sqrt_d[i])
+            # Carry the change through the same site, without the source `B_L`.
+            if carry is not None:
+                carry = (
+                    None if a_blocks[i] is None
+                    else _triangular_factor(
+                        einsum('oprs,pq->oqrs', a_blocks[i], carry) * (1.0 / sqrt_d[i])
+                    )
+                )
 
-            # Compress `M[i]` to a compact square-root factor via QR over
-            # `(col, bra, ket)`. `flow='<<'` gives `r_tri` axes
-            # `(new_OUT, int_i_IN)`; transposing to `(int_i_IN, new_OUT)` gives
-            # `new_r` satisfying `new_r @ new_r^dag = M[i] @ M[i]^dag`.
-            if float(m_i.norm()) == 0.0:
-                new_r = None
-                y_new = None
-            else:
-                _, r_tri = _qr_positive(m_i, [1, 2, 3], _GAUGE_ITAG, flow='<<')
-                new_r = r_tri.permute([1, 0])
+        # The first sweep starts from `Y = 0`, so all of `Y[0]` is new.
+        if step == 1:
+            carry = r_gram[0]
 
-                if new_r.indices[1].dim == 0:
-                    new_r = None
-                    y_new = None
-                else:
-                    new_r.retag([0, 1], ['_wr_', '_rg_'])
-
-                    # Form the gauge-invariant Gram matrix `Y = R R^dag`
-                    # (`o`: int_i_IN, `q`: int_i_OUT, `p`: summed Gram col).
-                    # Comparing `Y` instead of `R` is immune to changes in the
-                    # column dimension or basis of `R` across sweeps.
-                    y_new = einsum('op,qp->oq', new_r, new_r.conj())
-
-            # Measure change in `Y[i]`. On early sweeps new charge sectors may
-            # become active as multi-site strings propagate leftward; guard the
-            # subtraction with a sector-map check so mismatched indices simply
-            # report `diff = 1.0` and continue sweeping.
-            old_y = y_prev[i]
-            if y_new is None and old_y is None:
-                diff = 0.0
-            elif (
-                y_new is None
-                or old_y is None
-                or {s.charge: s.dim for s in y_new.indices[0].sectors}
-                != {s.charge: s.dim for s in old_y.indices[0].sectors}
-            ):
-                diff = 1.0
-            else:
-                diff = float((y_new - old_y).norm()) / max(1.0, float(y_new.norm()))
-
-            max_diff = max(max_diff, diff)
-            r_gram[i] = new_r
-            y_prev[i] = y_new
-
-        if max_diff < _IMPO_SWEEP_TOL:
+        # `(C_L, A_L)` is left-isometric, so `A_L` is contractive: every later
+        # sweep adds at most as much as this one did, and a finite-range string
+        # leaves nothing but roundoff once its full length has been covered.
+        scale = max((float(r.norm()) for r in r_gram if r is not None), default=0.0)
+        residual = 0.0 if carry is None else float(carry.norm()) / scale
+        if residual < _IMPO_SWEEP_TOL:
             logger.debug("iMPO.compact right Gram converged in %d sweeps", step)
             return r_gram
 
     logger.warning(
         "iMPO.compact right Gram did not reach tolerance %.1e in %d sweeps "
         "(residual %.3e)",
-        _IMPO_SWEEP_TOL, _IMPO_MAX_SWEEPS, max_diff,
+        _IMPO_SWEEP_TOL, _IMPO_MAX_SWEEPS, residual,
     )
     return r_gram
 
