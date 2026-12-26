@@ -39,6 +39,7 @@ from alice.network import (
     observe,
     window_mpo,
 )
+from alice.network.infinite import _qr_positive
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -383,6 +384,35 @@ class TestContainerAndIO:
         payload['version'] = 2
         with pytest.raises(ValueError, match='Unsupported serialization version'):
             iNetwork.deserialize(payload)
+
+
+# ---------------------------------------------------------------------------
+# Sign-fixed QR
+# ---------------------------------------------------------------------------
+
+class TestQRPositive:
+    """The QR factorization behind the gauge iterations."""
+
+    @pytest.mark.parametrize("dtype", [
+        torch.float32, torch.complex64, torch.float64, torch.complex128,
+    ])
+    def test_subnormal_diagonal_stays_finite(self, spin_space, dtype):
+        """A diagonal entry too small to divide by does not produce NaN."""
+        Spc, _ = spin_space
+        bond = _bond(Spc.group, (0,), dim=2)
+        t = Tensor.zeros([bond, bond.flip()], itags=['a', 'b'], dtype=dtype)
+        blk = next(iter(t.data.values()))
+        blk[0, 0] = -1.0
+        blk[1, 1] = -torch.finfo(dtype).tiny / 1024
+
+        # The factorization groups at least two axes, so add a trivial one.
+        t.insert_index(1, direction=Direction.IN, itag='c')
+
+        q, r = _qr_positive(t, [0, 1], 'bond')
+
+        for factor in (q, r):
+            assert all(torch.isfinite(b).all() for b in factor.data.values())
+        assert float((einsum('acd,db->acb', q, r) - t).norm()) < 1e-6
 
 
 # ---------------------------------------------------------------------------
