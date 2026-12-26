@@ -111,9 +111,6 @@ _GAUGE_ITAG = '_gauge_'
 # against each other by accident.
 _SCHMIDT_ITAGS = ('_schmidt_L_', '_schmidt_R_')
 
-# Guards the division that pulls a phase out of a diagonal entry.
-_TINY = 1e-300
-
 # Placeholder itags used internally while compressing upper-triangular iMPO blocks.
 _IMPO_TMP_ITAGS = ('_wl_', '_wr_', '_ws_', '_ws_')
 
@@ -175,8 +172,11 @@ def _qr_positive(
         # leading slice holds the whole matrix for a generic group too.
         diag = torch.diagonal(blk.reshape(blk.shape[0], blk.shape[1], -1)[:, :, 0])
         mag = diag.abs()
+        # A subnormal entry is as good as zero and keeps phase 1: complex
+        # division by a subnormal overflows, which would spread NaN over Q.
+        tiny = torch.finfo(blk.dtype).tiny
         phase = torch.where(
-            mag > 0, diag / mag.clamp_min(_TINY), torch.ones_like(diag)
+            mag >= tiny, diag / mag.clamp_min(tiny), torch.ones_like(diag)
         )
         # A rectangular R has rows past the diagonal; those keep phase 1.
         full = torch.ones(blk.shape[0], dtype=blk.dtype, device=blk.device)
