@@ -31,7 +31,7 @@ from dataclasses import dataclass
 
 import pytest
 import torch
-from nicole import Direction, Tensor, einsum, identity, load_space
+from nicole import load_space
 
 from alice.network import (
     Interaction,
@@ -48,6 +48,8 @@ from alice.network import (
     window_mpo,
 )
 from alice.physics.system import build_bosonic, build_fermionic
+
+from .conftest import fermion_channels, four_op_window, onebody_window
 
 
 @pytest.fixture(autouse=True)
@@ -470,77 +472,8 @@ class TestLongRange:
 
 
 # ---------------------------------------------------------------------------
-# Fermionic N-site window helpers
+# InteractionNSite helpers
 # ---------------------------------------------------------------------------
-
-def _make_leading4(op3: Tensor) -> Tensor:
-    """Wrap a 3-axis `(bra, ket, op_OUT)` operator with a trivial left IN bond."""
-    op4 = op3.clone()
-    op4.insert_index(0, direction=Direction.IN, itag='_aux_')
-    return op4.permute([0, 3, 1, 2])
-
-
-def _make_terminal4(op3: Tensor) -> Tensor:
-    """Wrap a 3-axis `(bra, ket, op_IN)` operator with a trivial right OUT bond."""
-    op4 = op3.clone()
-    op4.insert_index(3, direction=Direction.OUT, itag='_aux_')
-    return op4.permute([2, 3, 0, 1])
-
-
-def _make_intermid4(string_op: Tensor, leading_tnsr: Tensor) -> Tensor:
-    """Dress `string_op(r, s)` with an identity over `leading_tnsr`'s op bond."""
-    op_idx_out = leading_tnsr.indices[1]
-    op_id = identity(op_idx_out.flip())
-    return einsum('op,rs->oprs', op_id, string_op)
-
-
-def _fermion_channels(ops):
-    """Build single-channel fermionic MPO templates matching `test_autompo.py`."""
-    c4 = _make_leading4(ops['C'])
-    c4dag = _make_terminal4(ops['Cd'])
-    f4 = _make_leading4(ops['F'])
-    f4dag = _make_terminal4(ops['Fd'])
-
-    return {
-        'C4': c4, 'C4dag': c4dag, 'C4mid': _make_intermid4(ops['Z'], c4),
-        'F4': f4, 'F4dag': f4dag, 'F4mid': _make_intermid4(ops['Z'], f4),
-        'I4': ops['I4'], 'N4': ops['N4'],
-        'G4': ops['G4'], 'G4dag': ops['G4dag'], 'Z4mid': ops['Z4mid'],
-    }
-
-
-def _onebody_window(i: int, j: int, ch: dict) -> list:
-    """Build a contiguous MPO window for the one-body channel `c†_j c_i`."""
-    if i == j:
-        return [ch['N4'].clone()]
-
-    left, right = (i, j) if i < j else (j, i)
-    span = right - left + 1
-
-    # Select F4 (annihilate left, create right) or C4 (create left, annihilate right).
-    if j > i:
-        leading, mid, terminal = ch['F4'], ch['F4mid'], ch['F4dag']
-    else:
-        leading, mid, terminal = ch['C4'], ch['C4mid'], ch['C4dag']
-
-    window = [leading.clone()]
-    for _ in range(span - 2):
-        window.append(mid.clone())
-    window.append(terminal.clone())
-    return window
-
-
-def _four_op_window(m: int, n: int, k: int, j: int, ch: dict) -> list:
-    """Concatenate two disjoint one-body windows for `(c†_m c_j)(c†_n c_k)`."""
-    a_hi = max(m, j)
-    b_lo = min(n, k)
-    assert a_hi < b_lo
-
-    win_a = _onebody_window(j, m, ch)
-    win_b = _onebody_window(k, n, ch)
-    gap = [ch['I4'].clone() for _ in range(b_lo - a_hi - 1)]
-    return win_a + gap + win_b
-
 
 def _tile_nsite_finite(cell_intrs, N: int, L: int):
     """Replicate unit-cell `InteractionNSite` terms across an open chain of length `L`."""
@@ -561,7 +494,7 @@ def _tile_nsite_finite(cell_intrs, N: int, L: int):
 @pytest.fixture(scope='module')
 def ferm_u1():
     spc, ops = build_fermionic('U1')
-    return spc, ops, _fermion_channels(ops)
+    return spc, ops, fermion_channels(ops)
 
 
 # ---------------------------------------------------------------------------
@@ -677,12 +610,12 @@ class TestInteractionNSite:
             # Pair p>0 with unsorted sites: [s+1, s+2, s+3, s] (min=s).
             cell_intrs.append(InteractionNSite(
                 cpl=0.4, label=['PAIR+'], sites=[s + 1, s + 2, s + 3, s],
-                tnsrs=_four_op_window(s + 1, s + 2, s + 3, s, ch),
+                tnsrs=four_op_window(s + 1, s + 2, s + 3, s, ch),
             ))
             # Pair p<0 with gap: [s, s+4, s+3, s+1].
             cell_intrs.append(InteractionNSite(
                 cpl=-0.25, label=['PAIR-'], sites=[s, s + 4, s + 3, s + 1],
-                tnsrs=_four_op_window(s, s + 4, s + 3, s + 1, ch),
+                tnsrs=four_op_window(s, s + 4, s + 3, s + 1, ch),
             ))
 
         impo = build_ihamiltonian(cell_intrs, N, spc)
@@ -861,7 +794,7 @@ class TestCompressionAndEdgeCases:
     def test_exact_cancellation_collapses_interior(self):
         """Adding +T and -T on the same window collapses interior bonds to [2] * N."""
         spc, ops = build_fermionic('U1')
-        ch = _fermion_channels(ops)
+        ch = fermion_channels(ops)
         win = [ch['G4'].clone(), ch['Z4mid'].clone(), ch['G4dag'].clone()]
         intrs = [
             InteractionNSite(cpl=1.5, sites=[0, 2], tnsrs=[t.clone() for t in win]),
@@ -951,12 +884,12 @@ class TestCompressionAndEdgeCases:
                         cell_intrs.append(InteractionNSite(
                             cpl=cpl, label=['PAIR'],
                             sites=[b, c, d_site, a],
-                            tnsrs=_four_op_window(b, c, d_site, a, ch),
+                            tnsrs=four_op_window(b, c, d_site, a, ch),
                         ))
                         cell_intrs.append(InteractionNSite(
                             cpl=cpl, label=['PAIR_HC'],
                             sites=[a, d_site, c, b],
-                            tnsrs=_four_op_window(a, d_site, c, b, ch),
+                            tnsrs=four_op_window(a, d_site, c, b, ch),
                         ))
 
         impo_raw = build_ihamiltonian(cell_intrs, N, spc, trunc={'thresh': 0})
@@ -999,11 +932,11 @@ class TestCompressionAndEdgeCases:
                 cpl = -(lam ** (r - 1))
                 intrs.append(InteractionNSite(
                     cpl=cpl, label=['LR_HOP_R'], sites=[s, s + r],
-                    tnsrs=_onebody_window(s, s + r, ch),
+                    tnsrs=onebody_window(s, s + r, ch),
                 ))
                 intrs.append(InteractionNSite(
                     cpl=cpl, label=['LR_HOP_L'], sites=[s + r, s],
-                    tnsrs=_onebody_window(s + r, s, ch),
+                    tnsrs=onebody_window(s + r, s, ch),
                 ))
 
         # Raw automaton allocates O(R^2) wires; default 1e-14 hits exact rank
