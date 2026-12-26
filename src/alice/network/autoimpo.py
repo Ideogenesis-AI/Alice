@@ -366,19 +366,15 @@ def _promote_dtype(
     """
     dtype = base_dtype
 
-    # Any Python `complex` coupling promotes the assembled site tensors to
-    # `complex128` so all scattered blocks share one dtype.
     def _absorb_cpl(cpl: complex) -> None:
         nonlocal dtype
         if isinstance(cpl, complex):
             dtype = torch.promote_types(dtype, torch.complex128)
 
-    # Scan on-site terms.
     for intr in on_site:
         dtype = torch.promote_types(dtype, intr.tnsr.dtype)
         _absorb_cpl(intr.cpl)
 
-    # Scan two-site leading, terminal, and optional intermediate tensors.
     for intr in two_site:
         dtype = torch.promote_types(dtype, intr.leading_tnsr.dtype)
         dtype = torch.promote_types(dtype, intr.terminal_tnsr.dtype)
@@ -386,7 +382,6 @@ def _promote_dtype(
             dtype = torch.promote_types(dtype, intr.intermid_tnsr.dtype)
         _absorb_cpl(intr.cpl)
 
-    # Scan every tensor inside each N-site window.
     for intr in n_site:
         for t in intr.tnsrs:
             dtype = torch.promote_types(dtype, t.dtype)
@@ -413,9 +408,8 @@ def _canonical_bytes(arr: torch.Tensor) -> bytes:
     # Detach and move to CPU so `.numpy().tobytes()` works on any device.
     clean = arr.detach().cpu()
 
-    # IEEE 754 gives `-0.0` and `+0.0` distinct bit patterns; zero both real
-    # and imaginary parts explicitly so mathematically equal tensors hash
-    # identically in the prefix trie.
+    # IEEE 754 gives `-0.0` and `+0.0` distinct bit patterns although they
+    # compare equal, so the comparison below catches both.
     if clean.is_complex():
         re = torch.where(clean.real == 0, torch.zeros_like(clean.real), clean.real)
         im = torch.where(clean.imag == 0, torch.zeros_like(clean.imag), clean.imag)
@@ -433,14 +427,12 @@ def _tensor_fingerprint(t: Tensor) -> tuple:
     and `Bridge.weights` bytes for generic symmetry groups so two tensors share
     a prefix-trie edge if and only if they are algebraically identical.
     """
-    # Capture exact axis directions and sector tables so two tensors with
-    # different bond structures never collide in the prefix trie.
     idx_sig = tuple(
         (ix.direction, tuple((sec.charge, sec.dim) for sec in ix.sectors))
         for ix in t.indices
     )
 
-    # Capture every charge-sector data block in deterministic key order.
+    # Sort by key, since the insertion order of the blocks carries no meaning.
     data_sig = tuple(
         (key, tuple(t.data[key].shape), _canonical_bytes(t.data[key]))
         for key in sorted(t.data)
@@ -465,15 +457,11 @@ def _oplus_tree(tensors: List[Tensor], axis: int) -> Tensor:
     Reduces repeated `oplus` copies from O(M^2) to O(M log M) while keeping the
     exact channel concatenation order.
     """
-    # Left-folding `oplus` copies the growing accumulator on every step in
-    # O(M^2) work. Pairwise reduction cuts that to O(M log M) while keeping
-    # the exact channel concatenation order intact.
     cur = list(tensors)
 
     while len(cur) > 1:
         nxt: List[Tensor] = []
 
-        # Combine adjacent pairs along `axis`.
         for idx in range(0, len(cur) - 1, 2):
             nxt.append(oplus(cur[idx], cur[idx + 1], axes=axis))
 
@@ -492,8 +480,6 @@ def _merge_indices(indices: List[Index], direction: Direction, group) -> Index:
     Used by `_assemble_generic_site` to collapse consecutive empty columns in
     an automaton row into one `_empty_zero` block.
     """
-    # Sum sector dimensions charge by charge so a contiguous run of empty
-    # columns can be represented by one wide `_empty_zero` block.
     totals: dict = {}
     for idx in indices:
         for sec in idx.sectors:
@@ -512,7 +498,7 @@ def _assemble_abelian_site(
     site_itags: Tuple[str, str, str, str],
     dtype: torch.dtype,
 ) -> Tensor:
-    """Assemble one Abelian site tensor by direct $O(\\mathrm{nnz})$ scatter.
+    """Assemble one Abelian site tensor by direct O(nnz) scatter.
 
     Replaces repeated dense `oplus` calls with one pre-allocated scatter pass
     per `(q_l, q_r, q_b, q_k)` block, placing `_START` at vacuum offset `0` and
@@ -609,16 +595,11 @@ def _assemble_generic_site(
     group = bra.group
     n_cols = len(col_indices)
 
-    # Generic symmetry groups (e.g. SU(2), U1,SU2) carry Clebsch-Gordan bridges,
-    # so we delegate block concatenation to Nicole's `oplus`. Group entries by
-    # row first so each row can be swept left to right in O(nnz_row).
+    # Group entries by row so each row can be swept left to right in O(nnz_row).
     by_row: Dict[int, List[Tuple[int, Tensor]]] = {}
     for (r_pos, c_pos), t in entries.items():
         by_row.setdefault(r_pos, []).append((c_pos, t))
 
-    # Assemble each row horizontally. Every contiguous run of empty columns
-    # between two non-zero entries is collapsed into a single `_empty_zero`
-    # block, keeping the number of `oplus` operands proportional to `nnz_row`.
     row_tensors: List[Tensor] = []
 
     for r_pos, l_idx in enumerate(row_indices):
@@ -627,7 +608,7 @@ def _assemble_generic_site(
         cursor = 0
 
         for c_pos, t in row_items:
-            # Emit one collapsed zero block covering all skipped columns `[cursor, c_pos)`.
+            # One zero block covers all skipped columns `[cursor, c_pos)`.
             if cursor < c_pos:
                 gap_idx = _merge_indices(col_indices[cursor:c_pos], Direction.OUT, group)
                 pieces.append(
@@ -637,7 +618,6 @@ def _assemble_generic_site(
             pieces.append(t)
             cursor = c_pos + 1
 
-        # Emit one trailing zero block if empty columns remain after the last entry.
         if cursor < n_cols:
             gap_idx = _merge_indices(col_indices[cursor:n_cols], Direction.OUT, group)
             pieces.append(
@@ -646,8 +626,6 @@ def _assemble_generic_site(
 
         row_tensors.append(_oplus_tree(pieces, axis=1))
 
-    # Stack all completed rows vertically along axis 0 via balanced tree `oplus`
-    # and apply the final unit-cell bond and physical itags.
     w_i = _oplus_tree(row_tensors, axis=0)
     w_i.retag([0, 1, 2, 3], list(site_itags))
 

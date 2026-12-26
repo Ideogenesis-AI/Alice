@@ -77,9 +77,7 @@ def _scale_tol(tol: float, dtype: torch.dtype) -> float:
 
 
 def _is_no_trunc(trunc: Optional[dict]) -> bool:
-    """Return `True` when `trunc` explicitly requests zero truncation."""
-    # Exact zero threshold disables truncation only when no bond cap (`nkeep`)
-    # was requested alongside it.
+    """Return `True` when `trunc` asks for a zero threshold without a bond cap."""
     return trunc is not None and trunc.get('thresh') == 0 and 'nkeep' not in trunc
 
 
@@ -96,10 +94,7 @@ def _empty_zero(
     `data={}` keeps every requested sector intact for both Abelian and generic
     symmetry groups.
     """
-    # `Tensor.zeros` drops sectors that take part in no charge-conserving block,
-    # which would silently narrow a bond index before `oplus`. Passing `data={}`
-    # preserves every requested sector while allocating no block storage. For a
-    # generic symmetry group, Nicole expects an empty `intw` dict (not `None`).
+    # For a generic symmetry group, Nicole expects an empty `intw` dict, not `None`.
     return Tensor(
         indices=tuple(indices),
         itags=tuple(itags),
@@ -124,10 +119,6 @@ def _bond_projectors(
 
         E_start = [I; 0; 0],   E_int = [0; I; 0],   E_finish = [0; 0; I].
     """
-    # Walk the sectors of `bond_in` to separate the two vacuum boundary slots
-    # (start at offset 0, finish at offset -1) from the interior channels.
-    # Any leftover vacuum states (dim > 2) and all non-vacuum sectors belong
-    # to the interior bond.
     vac_charge = triv_in.sectors[0].charge
     vac_dim = 0
     int_sectors: List[Sector] = []
@@ -140,8 +131,6 @@ def _bond_projectors(
         else:
             int_sectors.append(Sector(charge=sec.charge, dim=sec.dim))
 
-    # A Hamiltonian automaton bond must hold at least the two boundary channels
-    # in its vacuum sector; fewer than two means this is not an automaton iMPO.
     if vac_dim < 2:
         raise ValueError(
             "iMPO.compact requires an upper-triangular Hamiltonian iMPO with "
@@ -171,9 +160,7 @@ def _bond_projectors(
         e_finish = oplus(z_tt, id_triv, axes=0)
         return None, e_start, None, e_finish
 
-    # General bond: `full = start (+) interior (+) finish`. Inside the vacuum
-    # sector, `oplus` places `start` at offset 0, `interior` in the middle, and
-    # `finish` at offset -1; every non-vacuum sector lives purely in `interior`.
+    # General bond: `full = start (+) interior (+) finish`.
     int_in = Index(direction=Direction.IN, group=bond_in.group, sectors=tuple(int_sectors))
     int_out = int_in.flip()
 
@@ -183,8 +170,8 @@ def _bond_projectors(
     z_it = _empty_zero([int_in, triv_out], itags, dtype, is_abelian)
     z_ti = _empty_zero([triv_in, int_out], itags, dtype, is_abelian)
 
-    # Stack `[I; 0; 0]`, `[0; I; 0]`, and `[0; 0; I]` along axis 0 to obtain
-    # the three orthogonal channel embeddings.
+    # `oplus` concatenates within each sector in operand order, which puts start
+    # and finish at the vacuum offsets 0 and -1.
     e_start = oplus(oplus(id_triv, z_it, axes=0), z_tt, axes=0)
     e_int = oplus(oplus(z_ti, id_int, axes=0), z_ti, axes=0)
     e_finish = oplus(oplus(z_tt, z_it, axes=0), id_triv, axes=0)
@@ -201,21 +188,16 @@ def _project_automaton_block(W_i: Tensor, left_e: Tensor, right_e: Tensor) -> Te
     - `re` (`right_e`):       `(bond_r_in, sub_r_out)`
     - output:                 `(sub_l_in, sub_r_out, bra, ket)`
     """
-    # `left_e` has axes `(bond_l_IN, sub_l_OUT)`, so conjugating gives
-    # `le(o, p)` with axes `(bond_l_OUT, sub_l_IN)` matching axis 0 of `W_i`.
     le = left_e.conj()
     le.retag([0, 1], ['_wl_', '_sub_l_'])
 
-    # `right_e` already has axes `(bond_r_IN, sub_r_OUT)`, matching axis 1 of
-    # `W_i` (`bond_r_OUT`). Clone so we do not mutate the shared projector.
+    # Clone so that retagging does not mutate the shared projector.
     re = right_e.clone()
     re.retag([0, 1], ['_wr_', '_sub_r_'])
 
-    # Contract the left embedding first:
     #   le(o, p) * W_i(o, q, r, s) -> tmp(p, q, r, s) = (sub_l_IN, bond_r_OUT, bra, ket).
     tmp = einsum('op,oqrs->pqrs', le, W_i)
 
-    # Contract the right embedding second:
     #   tmp(o, p, r, s) * re(p, q) -> blk(o, q, r, s) = (sub_l_IN, sub_r_OUT, bra, ket).
     blk = einsum('oprs,pq->oqrs', tmp, re)
     blk.retag([0, 1, 2, 3], list(_IMPO_TMP_ITAGS))
@@ -236,9 +218,6 @@ def _split_start_interior(
     isometric embeddings `P_start = [I; 0]` and `P_int = [0; I]` so the split
     stays symmetry-agnostic for Abelian and generic symmetry groups alike.
     """
-    # `Q` comes from QR on `oplus(C, A, axes=0)`, so its axis 0 is the direct
-    # sum `triv_in (+) int_in` with itag `'_wl_'`. We project out the top
-    # (`start`) and bottom (`interior`) slices with two isometric embeddings.
     triv_out = triv_in.flip()
     int_out = int_in.flip()
     itags = ('_wl_', '_sub_')
@@ -428,10 +407,6 @@ def _left_canonicalize_interior(
     # off at a multiple of machine epsilon and the tolerance has to follow.
     tol = _scale_tol(_IMPO_SWEEP_TOL, dtype)
 
-    # Repeatedly sweep left to right across the unit cell until every QR
-    # triangular factor `R` settles to the identity. For finite-range terms the
-    # interior block `A` is nilpotent, so this finishes in at most
-    # `ceil(max_range / N) + 2` sweeps.
     for step in range(1, _IMPO_MAX_SWEEPS + 1):
         max_res = 0.0
 
@@ -698,9 +673,6 @@ def _project_interior(
     proj: List[Optional[Tensor]] = [None] * N
     new_int_ins: List[Optional[Index]] = [None] * N
 
-    # Because `(C_L, A_L)` are left-isometric, the singular values of `R[b]`
-    # equal the Hankel singular values across bond `b`. Keep only the left
-    # singular vectors `U[b]` above threshold.
     if scale > 0.0:
         for b in range(N):
             if r_gram[b] is None or norms[b] == 0.0:
@@ -722,11 +694,6 @@ def _project_interior(
                 proj[b] = u_b
                 new_int_ins[b] = u_b.indices[1].flip()
 
-    # Project every site's interior blocks isometrically:
-    #   C[i] <- C_L[i] U[i+1]
-    #   B[i] <- U[i]^dag B_L[i]
-    #   A[i] <- U[i]^dag A_L[i] U[i+1]
-    # No singular values are inverted, and the compressed `A` stays contractive.
     c_new: List[Optional[Tensor]] = []
     a_new: List[Optional[Tensor]] = []
     b_new: List[Optional[Tensor]] = []
