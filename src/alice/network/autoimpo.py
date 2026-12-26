@@ -934,7 +934,8 @@ def _selector(
     idx: Index,
     itag: str,
     position: int,
-    dtype,
+    dtype: torch.dtype,
+    device: torch.device,
     cap_first: bool,
 ) -> Tensor:
     """Build a unit vector picking one component of a bond index.
@@ -959,6 +960,8 @@ def _selector(
         finish.
     dtype:
         Block dtype, taken from the iMPO.
+    device:
+        Block device, taken from the iMPO.
     cap_first:
         Whether the trivial axis comes before the bond axis. The start
         selector caps a left bond and so leads with the cap; the finish
@@ -971,7 +974,7 @@ def _selector(
     """
     indices = [cap, idx.flip()] if cap_first else [idx.flip(), cap]
     itags = ['_cap_', itag] if cap_first else [itag, '_cap_']
-    v = Tensor.zeros(indices, dtype=dtype, itags=itags)
+    v = Tensor.zeros(indices, dtype=dtype, device=device, itags=itags)
 
     _, blk = next(iter(v.data.items()))
     # The bond axis is whichever one is not the trivial cap. Collapsing every
@@ -1024,11 +1027,11 @@ def boundary_vectors(impo: iMPO, bond: int = 0) -> Tuple[Tensor, Tensor]:
 
     start = _selector(
         cap, impo[left_site].indices[0], impo[left_site].itags[0],
-        0, impo[left_site].dtype, cap_first=True,
+        0, impo[left_site].dtype, impo[left_site].device, cap_first=True,
     )
     finish = _selector(
         cap.flip(), impo[right_site].indices[1], impo[right_site].itags[1],
-        -1, impo[right_site].dtype, cap_first=False,
+        -1, impo[right_site].dtype, impo[right_site].device, cap_first=False,
     )
     return start, finish
 
