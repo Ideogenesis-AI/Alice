@@ -797,74 +797,43 @@ def build_ihamiltonian(
             _prep(intr.terminal_tnsr, dtype) * intr.cpl,
         )
 
-    # 3. N-site terms: 1-site windows fold into `(start, finish)`. Multi-site
-    #    windows share identical prefixes via an acyclic trie unless truncation
-    #    is explicitly disabled (`thresh == 0`).
-    trie_edges: Dict[tuple, int] = {}
-    next_node = 0
+    # 3. N-site terms: every window is a walk from `_START` to `_FINISH`, and each
+    #    distinct step of a walk opens one channel. Steps are identified by an edge
+    #    key, so walks with identical prefixes share channels and form a trie. Its
+    #    nodes strictly increase in depth from `_START`, which keeps the interior
+    #    block `A` nilpotent.
+    trie_nodes: Dict[tuple, _Label] = {}
 
     for m, intr in enumerate(n_site):
         start_site = min(intr.sites)
-        n_win = len(intr.tnsrs)
+        last = len(intr.tnsrs) - 1
+        parent: _Label = _START
 
-        if n_win == 1:
-            _add_entry(
-                start_site, _START, _FINISH, _prep(intr.tnsrs[0], dtype) * intr.cpl,
+        for offset in range(last):
+            site = (start_site + offset) % N
+            t = _prep(intr.tnsrs[offset], dtype)
+            # In raw mode the key names the term itself, so nothing is shared and
+            # each window keeps a linear channel chain of its own.
+            edge_key = (
+                (m, offset) if no_trunc else (parent, site, _tensor_fingerprint(t))
             )
-            continue
 
-        if not no_trunc:
-            # Each trie node strictly increases walk depth from `_START`, so
-            # the transition graph stays acyclic (nilpotent interior block `A`).
-            parent: _Label = _START
-            for offset in range(n_win - 1):
-                site = (start_site + offset) % N
-                t = _prep(intr.tnsrs[offset], dtype)
-                edge_key = (parent, site, _tensor_fingerprint(t))
+            child = trie_nodes.get(edge_key)
+            if child is None:
+                child = ('ns', len(trie_nodes))
+                trie_nodes[edge_key] = child
+                channels_at[(site + 1) % N].append(child)
+                channel_out_idx[child] = t.indices[1]
+                _add_entry(site, parent, child, t)
+            parent = child
 
-                child_id = trie_edges.get(edge_key)
-                if child_id is None:
-                    child_id = next_node
-                    next_node += 1
-                    trie_edges[edge_key] = child_id
-
-                    child_label: _Label = ('ns', child_id)
-                    channels_at[(start_site + offset + 1) % N].append(child_label)
-                    channel_out_idx[child_label] = t.indices[1]
-                    _add_entry(site, parent, child_label, t)
-                else:
-                    child_label = ('ns', child_id)
-
-                parent = child_label
-
-            # Close the walk into `_FINISH` with the coupling applied on the
-            # last window tensor; terms sharing the full prefix sum cleanly here.
-            term_site = (start_site + n_win - 1) % N
-            _add_entry(
-                term_site, parent, _FINISH, _prep(intr.tnsrs[-1], dtype) * intr.cpl,
-            )
-        else:
-            # Raw uncompressed mode: allocate an independent linear channel
-            # chain for every `InteractionNSite` window.
-            for j in range(1, n_win):
-                label = ('ns', m, j)
-                channels_at[(start_site + j) % N].append(label)
-                channel_out_idx[label] = intr.tnsrs[j - 1].indices[1]
-
-            _add_entry(start_site, _START, ('ns', m, 1), _prep(intr.tnsrs[0], dtype))
-            for j in range(1, n_win - 1):
-                _add_entry(
-                    (start_site + j) % N,
-                    ('ns', m, j),
-                    ('ns', m, j + 1),
-                    _prep(intr.tnsrs[j], dtype),
-                )
-            _add_entry(
-                (start_site + n_win - 1) % N,
-                ('ns', m, n_win - 1),
-                _FINISH,
-                _prep(intr.tnsrs[-1], dtype) * intr.cpl,
-            )
+        # Close the walk into `_FINISH` with the coupling applied on the last window
+        # tensor. Terms sharing the full prefix sum here, and a one-site window goes
+        # straight from `_START` to `_FINISH` like any on-site term.
+        _add_entry(
+            (start_site + last) % N, parent, _FINISH,
+            _prep(intr.tnsrs[last], dtype) * intr.cpl,
+        )
 
     # 4. Assemble each site tensor in sparse form with `_START` first and
     #    `_FINISH` last on every bond.
