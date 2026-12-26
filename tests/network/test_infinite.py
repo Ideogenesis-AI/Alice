@@ -25,7 +25,7 @@ import math
 
 import pytest
 import torch
-from nicole import Direction, Tensor, einsum, identity
+from nicole import Direction, Tensor, einsum, identity, load_space
 from nicole.index import Index, Sector
 
 from alice.network import (
@@ -848,8 +848,6 @@ class TestIMPOCompact:
 
     def test_compact_su2(self):
         """Interior compression works for generic SU(2) symmetry."""
-        from nicole import load_space
-
         impo = self._mg_impo('SU2', N=2, trunc={'thresh': 0})
         assert impo.bond_dims == [5, 5]
 
