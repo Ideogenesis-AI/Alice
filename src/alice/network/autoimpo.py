@@ -86,7 +86,8 @@ from typing import Dict, List, Optional, Tuple, Union
 import torch
 from nicole import Direction, Index, Sector, Tensor, einsum, identity, oplus
 
-from .infinite import _empty_zero, _is_no_trunc, iMPO
+from .compaction import _empty_zero, _is_no_trunc
+from .infinite import iMPO
 from .interaction import (
     Interaction,
     Interaction1Site,

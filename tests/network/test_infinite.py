@@ -889,7 +889,7 @@ class TestIMPOCompact:
         ref = observe(mps, window_mpo(impo, 12))
 
         impo.to(dtype=dtype)
-        with caplog.at_level('WARNING', logger='alice.network.infinite'):
+        with caplog.at_level('WARNING', logger='alice.network.compaction'):
             impo.compact()
 
         # Neither sweep may run into its budget on a finite-range Hamiltonian.
