@@ -303,6 +303,28 @@ class TestBoundaryVectors:
             total = sum(float(blk.abs().sum()) for blk in vec.data.values())
             assert total == pytest.approx(1.0)
 
+    @pytest.mark.parametrize("device", [
+        pytest.param('cuda', marks=pytest.mark.skipif(
+            not torch.cuda.is_available(), reason="CUDA is not available")),
+        pytest.param('mps', marks=pytest.mark.skipif(
+            not torch.backends.mps.is_available(), reason="MPS is not available")),
+    ])
+    @pytest.mark.parametrize("key", ['heisenberg_u1', 'heisenberg_su2'])
+    def test_selectors_follow_the_device(self, device, key):
+        """Selectors and windows live where the iMPO does and match the CPU ones."""
+        impo = _build_inf(key, 2)
+        # MPS has no double precision, so the comparison runs in single.
+        impo.to(dtype=torch.float32)
+        ref = window_mpo(impo, 4)
+
+        impo.to(device=device)
+        window = window_mpo(impo, 4)
+
+        assert all(v.device.type == device for v in boundary_vectors(impo))
+        assert all(W.device.type == device for W in window)
+        for W, W_ref in zip(window, ref):
+            assert float((W.to(device='cpu') - W_ref).norm()) < 1e-6
+
 
 # ---------------------------------------------------------------------------
 # Input validation
