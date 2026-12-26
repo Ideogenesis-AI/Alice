@@ -24,10 +24,26 @@ import dataclasses
 import math
 from pathlib import Path
 
+import numpy as np
 import pytest
+from nicole import Direction, Tensor, einsum, identity, load_space
 
-from alice.algorithm.vumps import Options, Summary, run
-from alice.network import iMPS
+from alice.algorithm.vumps import (
+    Options,
+    Summary,
+    left_environment,
+    right_environment,
+    run,
+)
+from alice.network import (
+    Interaction1Site,
+    Interaction2Site,
+    InteractionNSite,
+    build_ihamiltonian,
+    iMPS,
+    init_imps,
+)
+from alice.physics.system import build_bosonic, build_fermionic
 
 from .conftest import (
     HEISENBERG,
@@ -580,3 +596,283 @@ class TestEnvironmentCache:
         )
         assert summary.n_iters >= 1
         assert summary.energy == pytest.approx(DIMER_ENERGY, abs=1e-3)
+
+
+# ---------------------------------------------------------------------------
+# Compressed InteractionNSite iMPOs and analytic multi-site benchmarks
+# ---------------------------------------------------------------------------
+
+def _fermion_nsite_channels(ops: dict) -> dict:
+    """Build single-channel fermionic MPO templates for multi-site VUMPS tests."""
+    def _leading4(op3: Tensor) -> Tensor:
+        op4 = op3.clone()
+        op4.insert_index(0, direction=Direction.IN, itag='_aux_')
+        return op4.permute([0, 3, 1, 2])
+
+    def _terminal4(op3: Tensor) -> Tensor:
+        op4 = op3.clone()
+        op4.insert_index(3, direction=Direction.OUT, itag='_aux_')
+        return op4.permute([2, 3, 0, 1])
+
+    def _intermid4(string_op: Tensor, leading_tnsr: Tensor) -> Tensor:
+        op_id = identity(leading_tnsr.indices[1].flip())
+        return einsum('op,rs->oprs', op_id, string_op)
+
+    c4 = _leading4(ops['C'])
+    f4 = _leading4(ops['F'])
+    return {
+        'C4': c4, 'C4dag': _terminal4(ops['Cd']), 'C4mid': _intermid4(ops['Z'], c4),
+        'F4': f4, 'F4dag': _terminal4(ops['Fd']), 'F4mid': _intermid4(ops['Z'], f4),
+        'I4': ops['I4'], 'N4': ops['N4'],
+        'G4': ops['G4'], 'G4dag': ops['G4dag'], 'Z4mid': ops['Z4mid'],
+    }
+
+
+def _onebody_window(i: int, j: int, ch: dict) -> list:
+    """Build a contiguous MPO window for the one-body channel `c†_j c_i`."""
+    if i == j:
+        return [ch['N4'].clone()]
+
+    left, right = (i, j) if i < j else (j, i)
+    span = right - left + 1
+    if j > i:
+        leading, mid, terminal = ch['F4'], ch['F4mid'], ch['F4dag']
+    else:
+        leading, mid, terminal = ch['C4'], ch['C4mid'], ch['C4dag']
+
+    return [leading.clone()] + [mid.clone()] * (span - 2) + [terminal.clone()]
+
+
+def _four_op_window(m: int, n: int, k: int, j: int, ch: dict) -> list:
+    """Concatenate two disjoint one-body windows for `(c†_m c_j)(c†_n c_k)`."""
+    a_hi = max(m, j)
+    b_lo = min(n, k)
+    assert a_hi < b_lo
+
+    win_a = _onebody_window(j, m, ch)
+    win_b = _onebody_window(k, n, ch)
+    gap = [ch['I4'].clone() for _ in range(b_lo - a_hi - 1)]
+    return win_a + gap + win_b
+
+
+class TestCompressedNSiteVUMPS:
+    """End-to-end VUMPS checks on compressed `InteractionNSite` Hamiltonians."""
+
+    def test_su2_four_site_dimer_parent_exact_energy(self):
+        """Frustration-free 4-site SU(2) parent Hamiltonian reaches exact e0 = -0.75."""
+        # Let P_{i,i+1} = 3/4 + S_i . S_{i+1} >= 0 be the triplet projector.
+        # Because {i, i+1} and {i+3, i+4} are disjoint with opposite parity,
+        # P_{i,i+1} P_{i+3,i+4} >= 0 annihilates the dimer state at every site.
+        # Dropping the constant 9/16 per site and adding 0.5 * H_MG (e0 = -3/8)
+        # fixes a gapped dimer ground state with exact energy density -0.75.
+        spc, ops = build_bosonic('SU2', spin=0.5)
+        N = 2
+        intrs = []
+
+        for s in range(N):
+            # NN term: 3/2 from P*P expansion + 1/2 from 0.5 * H_MG = 2.0.
+            intrs.append(Interaction2Site(
+                cpl=2.0, leading_site=s, terminal_site=s + 1,
+                leading_tnsr=ops['S4'].clone(), terminal_tnsr=ops['S4dag'].clone(),
+            ))
+
+            # NNN term: 0.25 from 0.5 * H_MG.
+            intrs.append(Interaction2Site(
+                cpl=0.25, leading_site=s, terminal_site=s + 2,
+                leading_tnsr=ops['S4'].clone(), terminal_tnsr=ops['S4dag'].clone(),
+                intermid_tnsr=ops['I4mid'].clone(),
+            ))
+
+            # 4-site spin-spin product (S_s . S_{s+1}) * I_{s+2} * (S_{s+3} . S_{s+4}).
+            intrs.append(InteractionNSite(
+                cpl=1.0, label=['RING4'], sites=[s, s + 1, s + 3, s + 4],
+                tnsrs=[
+                    ops['S4'].clone(), ops['S4dag'].clone(),
+                    ops['I4'].clone(),
+                    ops['S4'].clone(), ops['S4dag'].clone(),
+                ],
+            ))
+
+        impo_raw = build_ihamiltonian(intrs, N, spc, trunc={'thresh': 0})
+        impo = build_ihamiltonian(intrs, N, spc)
+        assert impo_raw.bond_dims == [9, 9]
+        assert impo.bond_dims == [6, 6]
+
+        pspc, pops = load_space('Spin', 'SU2', {'J': 0.5})
+        imps = init_imps(N, pspc, pops, bond_dim=2, seed=0)
+        opts = Options(
+            scheme='2s', n_iters=30, max_bond=2, grad_tol=1e-12, env_tol=1e-13,
+        )
+        summary = run(imps, impo, opts)
+
+        assert summary.energy == pytest.approx(-0.75, abs=1e-12)
+        assert summary.gradients[-1] < 1e-12
+
+    def test_u1_four_fermion_bonding_dimer_exact_energy(self):
+        """Frustration-free 4-fermion U(1) parent Hamiltonian reaches exact e0 = -1.0."""
+        # Define Q_{i,i+1} = 1 - 1/2 (n_i + n_{i+1}) + 2 n_i n_{i+1}
+        #                    + 1/2 (c†_i c_{i+1} + c†_{i+1} c_i) >= 0.
+        # Its unique zero eigenstate is the 1-particle bonding dimer
+        # (|10> - |01>) / sqrt(2), so H = sum_i (Q_{i,i+1} Q_{i+3,i+4} - 1)
+        # has exact half-filled ground-state energy density e0 = -1.0.
+        spc, ops = build_fermionic('U1')
+        ch = _fermion_nsite_channels(ops)
+        N = 2
+
+        # Decompose Q = 1 + A into four 2-site operator blocks.
+        a_terms = [
+            (-0.5, [ch['N4'], ch['I4']]),
+            (-0.5, [ch['I4'], ch['N4']]),
+            (2.0,  [ch['N4'], ch['N4']]),
+            (0.5,  [ch['G4'], ch['G4dag']]),
+        ]
+
+        intrs: list = []
+        for s in range(N):
+            # Linear part of Q_a Q_b - 1: sum_i (A_{i,i+1} + A_{i+3,i+4}) = 2 sum_i A_{i,i+1}.
+            intrs.append(Interaction1Site(cpl=-2.0, site=s, tnsr=ch['N4'].clone()))
+            intrs.append(InteractionNSite(
+                cpl=4.0, label=['NN_DENS'], sites=[s, s + 1],
+                tnsrs=[ch['N4'].clone(), ch['N4'].clone()],
+            ))
+            intrs.append(Interaction2Site(
+                cpl=1.0, leading_site=s, terminal_site=s + 1,
+                leading_tnsr=ch['G4'].clone(), terminal_tnsr=ch['G4dag'].clone(),
+            ))
+
+            # Quadratic 4-fermion part: A_{s,s+1} * I_{s+2} * A_{s+3,s+4}.
+            for c1, w1 in a_terms:
+                for c2, w2 in a_terms:
+                    win = [
+                        w1[0].clone(), w1[1].clone(),
+                        ch['I4'].clone(),
+                        w2[0].clone(), w2[1].clone(),
+                    ]
+                    intrs.append(InteractionNSite(
+                        cpl=c1 * c2, label=['FOUR_FERM'],
+                        sites=[s, s + 1, s + 3, s + 4], tnsrs=win,
+                    ))
+
+        impo_raw = build_ihamiltonian(intrs, N, spc, trunc={'thresh': 0})
+        impo = build_ihamiltonian(intrs, N, spc)
+        assert impo_raw.bond_dims == [77, 77]
+        assert impo.bond_dims == [12, 12]
+
+        pspc, pops = load_space('Ferm', 'U1')
+        imps = init_imps(N, pspc, pops, bond_dim=4, seed=1)
+        opts = Options(
+            scheme='2s', n_iters=40, max_bond=4, grad_tol=1e-12, env_tol=1e-13,
+        )
+        summary = run(imps, impo, opts)
+
+        assert summary.energy == pytest.approx(-1.0, abs=1e-12)
+        assert summary.gradients[-1] < 1e-11
+
+    def test_compressed_yukawa_four_fermion_environments_and_run(self):
+        """Compressed long-range Yukawa 4-fermion iMPO gives consistent VUMPS runs."""
+        spc, ops = build_fermionic('U1')
+        ch = _fermion_nsite_channels(ops)
+        N, kappa = 2, 0.7
+
+        cell_intrs: list = []
+        for s in range(N):
+            cell_intrs.append(Interaction1Site(cpl=-0.4, site=s, tnsr=ops['N4'].clone()))
+
+            for r in range(1, 5):
+                cell_intrs.append(Interaction2Site(
+                    cpl=-math.exp(-kappa * (r - 1)),
+                    leading_site=s, terminal_site=s + r,
+                    leading_tnsr=ops['G4'].clone(),
+                    terminal_tnsr=ops['G4dag'].clone(),
+                    intermid_tnsr=ops['Z4mid'].clone() if r > 1 else None,
+                ))
+
+            for r in range(1, 6):
+                win = [ch['N4'].clone()] + [ch['I4'].clone()] * (r - 1) + [ch['N4'].clone()]
+                cell_intrs.append(InteractionNSite(
+                    cpl=0.8 * math.exp(-kappa * r), label=['DENS'],
+                    sites=[s, s + r], tnsrs=win,
+                ))
+
+            for d1 in (1, 2):
+                for gap in (1, 2, 3):
+                    for d2 in (1, 2):
+                        a, b = s, s + d1
+                        c, d_site = b + gap, b + gap + d2
+                        cpl = 0.25 * math.exp(-kappa * (d1 + gap + d2))
+                        cell_intrs.append(InteractionNSite(
+                            cpl=cpl, label=['PAIR'],
+                            sites=[b, c, d_site, a],
+                            tnsrs=_four_op_window(b, c, d_site, a, ch),
+                        ))
+                        cell_intrs.append(InteractionNSite(
+                            cpl=cpl, label=['PAIR_HC'],
+                            sites=[a, d_site, c, b],
+                            tnsrs=_four_op_window(a, d_site, c, b, ch),
+                        ))
+
+        impo = build_ihamiltonian(cell_intrs, N, spc, trunc={'thresh': 1e-12})
+
+        # Verify left and right environment fixed points agree on energy per cell.
+        pspc, pops = load_space('Ferm', 'U1')
+        imps = init_imps(N, pspc, pops, bond_dim=6, seed=1)
+        imps.canonical()
+        _, e_l = left_environment(imps, impo, tol=1e-12)
+        _, e_r = right_environment(imps, impo, tol=1e-12)
+        assert e_l == pytest.approx(e_r, rel=1e-10, abs=1e-11)
+
+        # Verify VUMPS decreases the variational gradient smoothly.
+        opts = Options(
+            scheme='1s', n_iters=6, max_bond=6, grad_tol=1e-6, env_tol=1e-10,
+        )
+        summary = run(imps, impo, opts)
+        assert math.isfinite(summary.energy)
+        assert summary.gradients[-1] < summary.gradients[0]
+
+    def test_exponential_long_range_vumps_matches_exact_integral(self):
+        """Rank-4 compressed staggered exponential iMPO matches the 2-band Bloch integral."""
+        spc, ops = build_fermionic('U1')
+        ch = _fermion_nsite_channels(ops)
+        N, R, lam, delta = 2, 16, 0.35, 0.5
+
+        intrs: list = [
+            # Staggered potential opens a band gap on the 2-site cell so VUMPS
+            # converges exponentially fast while keeping the model analytically solvable.
+            Interaction1Site(cpl=+delta, site=0, tnsr=ops['N4'].clone()),
+            Interaction1Site(cpl=-delta, site=1, tnsr=ops['N4'].clone()),
+        ]
+        for s in range(N):
+            for r in range(1, R + 1):
+                cpl = -(lam ** (r - 1))
+                intrs.append(InteractionNSite(
+                    cpl=cpl, label=['LR_HOP_R'], sites=[s, s + r],
+                    tnsrs=_onebody_window(s, s + r, ch),
+                ))
+                intrs.append(InteractionNSite(
+                    cpl=cpl, label=['LR_HOP_L'], sites=[s + r, s],
+                    tnsrs=_onebody_window(s + r, s, ch),
+                ))
+
+        # Compress [274, 274] down to the minimal rank-4 exponential iMPO [4, 4].
+        impo = build_ihamiltonian(intrs, N, spc, trunc={'thresh': 1e-6})
+        assert impo.bond_dims == [4, 4]
+
+        # Exact half-filling energy density of the 2-band staggered model on the
+        # reduced Brillouin zone k in [-pi/2, pi/2]:
+        #   eps_even(k) = (eps(k) + eps(k + pi)) / 2
+        #   eps_odd(k)  = (eps(k) - eps(k + pi)) / 2
+        #   E_-(k)      = eps_even(k) - sqrt(eps_odd(k)^2 + delta^2).
+        k_grid = np.linspace(-np.pi / 2, np.pi / 2, 200_000, endpoint=False)
+        eps_k = -2.0 * (np.cos(k_grid) - lam) / (1.0 - 2.0 * lam * np.cos(k_grid) + lam ** 2)
+        eps_kpi = -2.0 * (-np.cos(k_grid) - lam) / (1.0 + 2.0 * lam * np.cos(k_grid) + lam ** 2)
+        e_minus = 0.5 * (eps_k + eps_kpi) - np.sqrt((0.5 * (eps_k - eps_kpi)) ** 2 + delta ** 2)
+        e_exact = float(np.mean(e_minus)) * 0.5
+
+        pspc, pops = load_space('Ferm', 'U1')
+        imps = init_imps(N, pspc, pops, bond_dim=8, seed=2)
+        opts = Options(
+            scheme='2s', n_iters=20, max_bond=16, grad_tol=1e-7, env_tol=1e-10,
+        )
+        summary = run(imps, impo, opts)
+
+        assert summary.energy == pytest.approx(e_exact, abs=1e-7)

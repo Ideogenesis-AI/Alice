@@ -23,7 +23,7 @@ from __future__ import annotations
 import logging
 
 import pytest
-from nicole import Direction, Tensor, load_space
+from nicole import Direction, Tensor, einsum, identity, load_space
 from nicole.index import Index, Sector
 
 from alice.network import build_hamiltonian
@@ -289,3 +289,84 @@ def torus_config():
         'cpl': 1.0,
         'cplp': [0.2, 0.1]
     }
+
+
+# ------------------------------------------------------------------
+# Fermionic operator windows for InteractionNSite
+# ------------------------------------------------------------------
+
+def _make_leading4(op3: Tensor) -> Tensor:
+    """Wrap a 3-axis `(bra, ket, op_OUT)` operator with a trivial left IN bond."""
+    op4 = op3.clone()
+    op4.insert_index(0, direction=Direction.IN, itag='_aux_')
+    return op4.permute([0, 3, 1, 2])
+
+
+def _make_terminal4(op3: Tensor) -> Tensor:
+    """Wrap a 3-axis `(bra, ket, op_IN)` operator with a trivial right OUT bond."""
+    op4 = op3.clone()
+    op4.insert_index(3, direction=Direction.OUT, itag='_aux_')
+    return op4.permute([2, 3, 0, 1])
+
+
+def _make_intermid4(string_op: Tensor, leading_tnsr: Tensor) -> Tensor:
+    """Dress `string_op(r, s)` with an identity over `leading_tnsr`'s op bond."""
+    op_idx_out = leading_tnsr.indices[1]
+    op_id = identity(op_idx_out.flip())
+    return einsum('op,rs->oprs', op_id, string_op)
+
+
+def fermion_channels(ops):
+    """Build single-channel fermionic MPO templates from `build_fermionic` ops."""
+    c4 = _make_leading4(ops['C'])
+    c4dag = _make_terminal4(ops['Cd'])
+    f4 = _make_leading4(ops['F'])
+    f4dag = _make_terminal4(ops['Fd'])
+
+    return {
+        'C4': c4, 'C4dag': c4dag, 'C4mid': _make_intermid4(ops['Z'], c4),
+        'F4': f4, 'F4dag': f4dag, 'F4mid': _make_intermid4(ops['Z'], f4),
+        'I4': ops['I4'], 'N4': ops['N4'],
+        'G4': ops['G4'], 'G4dag': ops['G4dag'], 'Z4mid': ops['Z4mid'],
+    }
+
+
+def onebody_window(i: int, j: int, ch: dict) -> list:
+    """Build a contiguous MPO window for the one-body channel `c†_j c_i`.
+
+    The channels follow the pairing of `oplus(G, Gdag)` at `cpl=+1`:
+
+    - create left, annihilate right: `C4`, `C4dag` give `c†_left c_right`,
+    - annihilate left, create right: `F4`, `F4dag` give `c†_right c_left`.
+
+    The templates already absorb the Jordan-Wigner strings, so both channels
+    take a positive coupling when combined into Hermitian hopping.
+    """
+    if i == j:
+        return [ch['N4'].clone()]
+
+    left, right = (i, j) if i < j else (j, i)
+    span = right - left + 1
+
+    if j > i:
+        leading, mid, terminal = ch['F4'], ch['F4mid'], ch['F4dag']
+    else:
+        leading, mid, terminal = ch['C4'], ch['C4mid'], ch['C4dag']
+
+    window = [leading.clone()]
+    for _ in range(span - 2):
+        window.append(mid.clone())
+    window.append(terminal.clone())
+    return window
+
+
+def four_op_window(m: int, n: int, k: int, j: int, ch: dict) -> list:
+    """Concatenate two disjoint one-body windows for `(c†_m c_j)(c†_n c_k)`."""
+    a_hi = max(m, j)
+    b_lo = min(n, k)
+    assert a_hi < b_lo, 'the two windows must be disjoint and ordered'
+
+    win_a = onebody_window(j, m, ch)
+    win_b = onebody_window(k, n, ch)
+    gap = [ch['I4'].clone() for _ in range(b_lo - a_hi - 1)]
+    return win_a + gap + win_b
