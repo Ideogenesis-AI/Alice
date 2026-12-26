@@ -30,7 +30,9 @@ alike.
 Canonicalization does not live here, unlike in [Network](network.md). An
 infinite cell has no end to sweep orthogonality in from, so the gauge is
 solved for and not swept, and [iMPS](imps.md) carries that machinery
-alone. An [iMPO](impo.md) is never canonicalized at all.
+alone. An [iMPO](impo.md) has no gauge fixing of its own, but a Hamiltonian
+one can be compressed with `iMPO.compact()`, which transforms only the
+interior channels and leaves the start and finish channels alone.
 
 ## See Also
 
