@@ -1107,6 +1107,7 @@ def _bond_projectors(
     bond_in: Index,
     triv_in: Index,
     dtype: torch.dtype,
+    device: torch.device,
     is_abelian: bool,
 ) -> Tuple[Optional[Index], Tensor, Optional[Tensor], Tensor]:
     """Build start, interior, and finish embeddings for one automaton bond.
@@ -1145,11 +1146,13 @@ def _bond_projectors(
     # Prepare the building blocks for 2-index isometric embeddings with axes
     # `(full_bond_IN, sub_channel_OUT)`. Using `identity` + `_empty_zero` +
     # `oplus` works uniformly for Abelian and generic symmetry groups without
-    # manually constructing Clebsch-Gordan intertwiners.
+    # manually constructing Clebsch-Gordan intertwiners. `identity` allocates on
+    # the default device, so it has to follow the iMPO explicitly; the empty
+    # tensors hold no blocks and need no such care.
     triv_out = triv_in.flip()
     itags = ('_full_', '_sub_')
 
-    id_triv = identity(triv_in).to(dtype=dtype)
+    id_triv = identity(triv_in).to(device=device, dtype=dtype)
     id_triv.retag([0, 1], list(itags))
 
     z_tt = _empty_zero([triv_in, triv_out], itags, dtype, is_abelian)
@@ -1168,7 +1171,7 @@ def _bond_projectors(
     int_in = Index(direction=Direction.IN, group=bond_in.group, sectors=tuple(int_sectors))
     int_out = int_in.flip()
 
-    id_int = identity(int_in).to(dtype=dtype)
+    id_int = identity(int_in).to(device=device, dtype=dtype)
     id_int.retag([0, 1], list(itags))
 
     z_it = _empty_zero([int_in, triv_out], itags, dtype, is_abelian)
@@ -1235,14 +1238,14 @@ def _split_start_interior(
     itags = ('_wl_', '_sub_')
 
     # Top-slice embedding `p_start = [I_triv; 0]` with axes `(stacked_IN, triv_OUT)`.
-    id_triv = identity(triv_in).to(dtype=dtype)
+    id_triv = identity(triv_in).to(device=Q.device, dtype=dtype)
     id_triv.retag([0, 1], list(itags))
     z_it = _empty_zero([int_in, triv_out], itags, dtype, is_abelian)
     p_start = oplus(id_triv, z_it, axes=0)
 
     # Bottom-slice embedding `p_int = [0; I_int]` with axes `(stacked_IN, int_OUT)`.
     z_ti = _empty_zero([triv_in, int_out], itags, dtype, is_abelian)
-    id_int = identity(int_in).to(dtype=dtype)
+    id_int = identity(int_in).to(device=Q.device, dtype=dtype)
     id_int.retag([0, 1], list(itags))
     p_int = oplus(z_ti, id_int, axes=0)
 
@@ -1300,7 +1303,9 @@ def _extract_automaton_blocks(
                 f"got ({bond_in.direction}, {bond_out.direction})"
             )
 
-        int_in, e_s, e_m, e_f = _bond_projectors(bond_in, triv_in, dtype, is_abelian)
+        int_in, e_s, e_m, e_f = _bond_projectors(
+            bond_in, triv_in, dtype, tensors[b].device, is_abelian,
+        )
         int_ins.append(int_in)
         e_starts.append(e_s)
         e_ints.append(e_m)
@@ -1478,7 +1483,7 @@ def _left_canonicalize_interior(
             r_dims_1 = {s.charge: s.dim for s in r.indices[1].sectors}
 
             if r_dims_0 == r_dims_1:
-                id_r = identity(r.indices[0]).to(dtype=dtype)
+                id_r = identity(r.indices[0]).to(device=r.device, dtype=dtype)
                 id_r.retag([0, 1], list(r.itags))
                 res = float((r - id_r).norm()) / max(1.0, float(r.norm()))
                 max_res = max(max_res, res)
@@ -1936,7 +1941,7 @@ class iMPO(iNetwork):  # noqa: N801 — physics convention
             spc_i = self._tensors[i].indices[2]
             sqrt_d.append(math.sqrt(spc_i.num_states))
 
-            i4 = identity(spc_i).to(dtype=dtype)
+            i4 = identity(spc_i).to(device=self._tensors[i].device, dtype=dtype)
             i4.insert_index(0, direction=Direction.IN, itag='_wl_')
             i4.insert_index(1, direction=Direction.OUT, itag='_wr_')
             i4.retag([0, 1, 2, 3], list(_IMPO_TMP_ITAGS))
