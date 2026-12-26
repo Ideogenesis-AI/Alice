@@ -878,6 +878,30 @@ class TestIMPOCompact:
         assert all(t.dtype == torch.complex128 for t in impo)
         assert observe(mps, window_mpo(impo, 6)) == pytest.approx(ref, abs=1e-12)
 
+    @pytest.mark.parametrize("dtype", [torch.float32, torch.complex64])
+    def test_compact_single_precision(self, spin_space, caplog, dtype):
+        """Single precision converges and compresses with the default options."""
+        couplings = [1.0 / r**2 for r in range(1, 9)]
+        impo = self._long_range_impo(couplings, trunc={'thresh': 0})
+
+        spc, ops = spin_space
+        mps = init_mps(12, spc, ops, bond_dim=8, seed=3)
+        ref = observe(mps, window_mpo(impo, 12))
+
+        impo.to(dtype=dtype)
+        with caplog.at_level('WARNING', logger='alice.network.infinite'):
+            impo.compact()
+
+        # Neither sweep may run into its budget on a finite-range Hamiltonian.
+        assert not caplog.records
+        assert impo.bond_dims == [26]
+        assert all(t.dtype == dtype for t in impo)
+
+        # Measure in double precision so that only the compression is tested.
+        impo.to(dtype=torch.promote_types(dtype, torch.float64))
+        mps.to(dtype=impo[0].dtype)
+        assert observe(mps, window_mpo(impo, 12)) == pytest.approx(ref, rel=1e-5)
+
     @pytest.mark.parametrize("device", [
         pytest.param('cuda', marks=pytest.mark.skipif(
             not torch.cuda.is_available(), reason="CUDA is not available")),
