@@ -117,8 +117,12 @@ _IMPO_TMP_ITAGS = ('_wl_', '_wr_', '_ws_', '_ws_')
 # Maximum fixed-point sweep budget for iMPO interior canonicalization and Gram solve.
 _IMPO_MAX_SWEEPS = 200
 
-# Convergence tolerance for iMPO interior canonicalization and Gram fixed-point sweeps.
+# Convergence tolerance for iMPO interior canonicalization and Gram fixed-point sweeps,
+# in double precision.
 _IMPO_SWEEP_TOL = 1e-13
+
+# Default relative threshold of the Hankel SVD in iMPO.compact, in double precision.
+_IMPO_TRUNC_THRESH = 1e-14
 
 # Relative tolerance for validating upper-triangular automaton structure in iMPO.compact.
 _IMPO_STRUCT_TOL = 1e-10
@@ -1070,6 +1074,11 @@ class iMPS(iNetwork):  # noqa: N801 — physics convention
 # Interior-preserving iMPO compression
 # ---------------------------------------------------------------------------
 
+def _scale_tol(tol: float, dtype: torch.dtype) -> float:
+    """Rescale a double-precision tolerance to the machine epsilon of `dtype`."""
+    return tol * torch.finfo(dtype).eps / torch.finfo(torch.float64).eps
+
+
 def _is_no_trunc(trunc: Optional[dict]) -> bool:
     """Return `True` when `trunc` explicitly requests zero truncation."""
     # Exact zero threshold disables truncation only when no bond cap (`nkeep`)
@@ -1418,6 +1427,10 @@ def _left_canonicalize_interior(
     """
     N = len(int_ins)
 
+    # `R` is compared with the identity entry by entry, so its distance levels
+    # off at a multiple of machine epsilon and the tolerance has to follow.
+    tol = _scale_tol(_IMPO_SWEEP_TOL, dtype)
+
     # Repeatedly sweep left to right across the unit cell until every QR
     # triangular factor `R` settles to the identity. For finite-range terms the
     # interior block `A` is nilpotent, so this finishes in at most
@@ -1525,14 +1538,14 @@ def _left_canonicalize_interior(
             b_next.retag([0, 1, 2, 3], list(_IMPO_TMP_ITAGS))
             b_blocks[j] = b_next
 
-        if max_res < _IMPO_SWEEP_TOL:
+        if max_res < tol:
             logger.debug("iMPO.compact left QR converged in %d sweeps", step)
             return
 
     logger.warning(
         "iMPO.compact left QR did not reach tolerance %.1e in %d sweeps "
         "(residual %.3e)",
-        _IMPO_SWEEP_TOL, _IMPO_MAX_SWEEPS, max_res,
+        tol, _IMPO_MAX_SWEEPS, max_res,
     )
 
 
@@ -1561,6 +1574,7 @@ def _right_gram_factors(
     a_blocks: List[Optional[Tensor]],
     b_blocks: List[Optional[Tensor]],
     sqrt_d: List[float],
+    dtype: torch.dtype,
 ) -> List[Optional[Tensor]]:
     """Solve the interior right Gram Lyapunov equation in square-root form.
 
@@ -1592,6 +1606,11 @@ def _right_gram_factors(
     # `w` itself, free of cancellation.
     carry: Optional[Tensor] = None
     residual = 0.0
+
+    # The carried factor decays without a roundoff floor, so the tolerance need
+    # not be loosened as much as for the left sweeps. Strings weaker than machine
+    # epsilon relative to the largest `R` cannot be resolved in any case.
+    tol = max(_IMPO_SWEEP_TOL, torch.finfo(dtype).eps)
 
     for step in range(1, _IMPO_MAX_SWEEPS + 1):
         # Sweep right to left so each site's `R[j]` feeds immediately into
@@ -1634,14 +1653,14 @@ def _right_gram_factors(
         # leaves nothing but roundoff once its full length has been covered.
         scale = max((float(r.norm()) for r in r_gram if r is not None), default=0.0)
         residual = 0.0 if carry is None else float(carry.norm()) / scale
-        if residual < _IMPO_SWEEP_TOL:
+        if residual < tol:
             logger.debug("iMPO.compact right Gram converged in %d sweeps", step)
             return r_gram
 
     logger.warning(
         "iMPO.compact right Gram did not reach tolerance %.1e in %d sweeps "
         "(residual %.3e)",
-        _IMPO_SWEEP_TOL, _IMPO_MAX_SWEEPS, residual,
+        tol, _IMPO_MAX_SWEEPS, residual,
     )
     return r_gram
 
@@ -1910,7 +1929,8 @@ class iMPO(iNetwork):  # noqa: N801 — physics convention
         trunc:
             Truncation options forwarded to the interior Hankel SVD
             (`decomp(..., mode='SVD')`). Defaults to `{'thresh': 1e-14}` when
-            `None`. Pass `{'thresh': 0}` (without `'nkeep'`) to skip
+            `None`, raised to about `5e-6` in single precision, where `1e-14`
+            would keep every channel. Pass `{'thresh': 0}` (without `'nkeep'`) to skip
             truncation. Note that `'nkeep'` caps the interior bond dimension,
             so the resulting total bond dimension is at most `nkeep + 2`.
 
@@ -1922,15 +1942,15 @@ class iMPO(iNetwork):  # noqa: N801 — physics convention
             sector, non-identity diagonal corners, or non-zero lower-triangular
             blocks).
         """
+        dtype = self._tensors[0].dtype
         if trunc is None:
-            trunc = {'thresh': 1e-14}
+            trunc = {'thresh': _scale_tol(_IMPO_TRUNC_THRESH, dtype)}
 
         # Exact zero threshold (with no `nkeep` cap) disables truncation.
         if _is_no_trunc(trunc):
             return
 
         N = self.N
-        dtype = self._tensors[0].dtype
         is_abelian = self._tensors[0].intw is None
 
         # Build per-site physical identities with trivial vacuum bond indices,
@@ -1962,7 +1982,7 @@ class iMPO(iNetwork):  # noqa: N801 — physics convention
         )
 
         # Stage 3: Solve the right Gram Lyapunov equation in square-root form.
-        r_gram = _right_gram_factors(int_ins, a_blocks, b_blocks, sqrt_d)
+        r_gram = _right_gram_factors(int_ins, a_blocks, b_blocks, sqrt_d, dtype)
 
         # Stage 4: Truncate via scale-invariant Hankel SVD and project isometrically.
         new_int_ins, c_new, a_new, b_new = _project_interior(
