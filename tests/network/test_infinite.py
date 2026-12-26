@@ -878,6 +878,25 @@ class TestIMPOCompact:
         assert all(t.dtype == torch.complex128 for t in impo)
         assert observe(mps, window_mpo(impo, 6)) == pytest.approx(ref, abs=1e-12)
 
+    @pytest.mark.parametrize("device", [
+        pytest.param('cuda', marks=pytest.mark.skipif(
+            not torch.cuda.is_available(), reason="CUDA is not available")),
+        pytest.param('mps', marks=pytest.mark.skipif(
+            not torch.backends.mps.is_available(), reason="MPS is not available")),
+    ])
+    @pytest.mark.parametrize("symmetry, bond_dim", [('U1', 8), ('SU2', 4)])
+    def test_compact_stays_on_device(self, device, symmetry, bond_dim):
+        """An iMPO away from the default device is compressed where it lives."""
+        impo = self._mg_impo(symmetry, N=2, trunc={'thresh': 0})
+        # MPS has no double precision, so the comparison runs in single.
+        impo.to(device=device, dtype=torch.float32)
+
+        impo.compact({'thresh': 1e-5})
+
+        assert impo.bond_dims == [bond_dim, bond_dim]
+        assert all(t.device.type == device for t in impo)
+        assert all(t.dtype == torch.float32 for t in impo)
+
     def test_compact_rejects_random_impo(self, spin_space):
         """A random non-Hamiltonian iMPO cannot be compacted as an automaton."""
         with pytest.raises(ValueError):
