@@ -515,6 +515,29 @@ class TestNewDirection:
         assert N_R.indices[0].dim <= k_expand
         assert N_L.indices[1].dim <= k_expand
 
+    def test_NR_is_right_isometric(self, spinless_fermion_L4):
+        """N_R is right-isometric (unit singular values, no S factor)."""
+        mpo, spc, _ = spinless_fermion_L4
+        lh_disc, rh_disc = self._setup(mpo, spc)
+        N_R = _new_direction_right(lh_disc, rh_disc, k_expand=2)
+        assert N_R is not None
+        assert _isometry_error(N_R, left=False) < 1e-12
+
+    def test_NL_is_left_isometric(self, spinless_fermion_L4):
+        """N_L is left-isometric (unit singular values, no S factor)."""
+        mpo, spc, _ = spinless_fermion_L4
+        lh_disc, rh_disc = self._setup(mpo, spc)
+        N_L = _new_direction_left(lh_disc, rh_disc, k_expand=2)
+        assert N_L is not None
+        assert _isometry_error(N_L, left=True) < 1e-12
+
+    def test_floor_drops_subthreshold_signal(self, spinless_fermion_L4):
+        """A noise floor above ||Θ'_disc|| returns None instead of noise vectors."""
+        mpo, spc, _ = spinless_fermion_L4
+        lh_disc, rh_disc = self._setup(mpo, spc)
+        assert _new_direction_right(lh_disc, rh_disc, k_expand=2, floor=1e9) is None
+        assert _new_direction_left(lh_disc, rh_disc, k_expand=2, floor=1e9) is None
+
 
 # ---------------------------------------------------------------------------
 # expand_forward / expand_backward
@@ -586,6 +609,21 @@ class TestExpandForward:
         C_i_exp, C_j_exp, E_right_i_exp, _, mpo_c = self._setup(mpo, spc, alpha=None)
         assert C_i_exp.indices[1].dim >= mpo_c[1].indices[1].dim
 
+    def test_Cj_exp_is_right_isometric(self, spinless_fermion_L4):
+        """The expanded right neighbor stays right-isometric to machine precision."""
+        mpo, spc, _ = spinless_fermion_L4
+        _, C_j_exp, _, _, _ = self._setup(mpo, spc)
+        assert _isometry_error(C_j_exp, left=False) < 1e-12
+
+    def test_saturated_bond_stays_unexpanded(self, spinless_fermion_L4):
+        """An outer saturated bond has no complement and is left unexpanded."""
+        mpo, spc, _ = spinless_fermion_L4
+        C_i_exp, C_j_exp, E_right_i_exp, _, mpo_c = self._setup(mpo, spc, site_i=0)
+        assert C_j_exp.indices[0].dim == mpo_c[1].indices[0].dim
+        assert C_i_exp.indices[1].dim == C_j_exp.indices[0].dim
+        assert E_right_i_exp.indices[0].dim == C_i_exp.indices[1].dim
+        assert _isometry_error(C_j_exp, left=False) < 1e-12
+
 
 class TestExpandBackward:
     """Tests for the expand_backward public function."""
@@ -638,3 +676,18 @@ class TestExpandBackward:
         mpo, spc, _ = spinless_fermion_L4
         C_i_exp, C_im1_exp, _, _, mpo_c = self._setup(mpo, spc, alpha=None)
         assert C_i_exp.indices[0].dim >= mpo_c[2].indices[0].dim
+
+    def test_Cim1_exp_is_left_isometric(self, spinless_fermion_L4):
+        """The expanded left neighbor stays left-isometric to machine precision."""
+        mpo, spc, _ = spinless_fermion_L4
+        _, C_im1_exp, _, _, _ = self._setup(mpo, spc)
+        assert _isometry_error(C_im1_exp, left=True) < 1e-12
+
+    def test_saturated_bond_stays_unexpanded(self, spinless_fermion_L4):
+        """An outer saturated bond has no complement and is left unexpanded."""
+        mpo, spc, _ = spinless_fermion_L4
+        C_i_exp, C_im1_exp, E_left_i_exp, _, mpo_c = self._setup(mpo, spc, site_i=3)
+        assert C_im1_exp.indices[1].dim == mpo_c[2].indices[1].dim
+        assert C_i_exp.indices[0].dim == C_im1_exp.indices[1].dim
+        assert E_left_i_exp.indices[0].dim == C_i_exp.indices[0].dim
+        assert _isometry_error(C_im1_exp, left=True) < 1e-12
