@@ -71,6 +71,12 @@ _CENTER_ITAG: str = '_cbe_center_'
 # Itag assigned to the complement bond produced by the SVD of Θ'_disc.
 _COMPLEMENT_ITAG: str = '_cbe_comp_'
 
+# Relative size below which a complement direction counts as cancellation noise.
+# Measured against `‖left_half‖ · ‖right_half‖` (the scale of the terms whose
+# subtraction forms Θ'_disc), so the cutoff is invariant under rescaling of the
+# operands and drops null-space noise on saturated or already-exact bonds.
+_CBE_TOL: float = 1e-12
+
 
 # ---------------------------------------------------------------------------
 # Per-operand cheap bond compression (Eq. 13)
@@ -359,14 +365,43 @@ def _join_disc(left_disc: Tensor, right_disc: Tensor) -> Tensor:
     return einsum('cpqrs,dpquv->cdrsuv', left_disc, right_disc)
 
 
-def _new_direction_right(left_disc: Tensor, right_disc: Tensor, k_expand: int) -> Tensor:
-    """Extract new left-bond complement vectors for the far-side tensor (forward sweep).
+def _noise_floor(left_half: Tensor, right_half: Tensor) -> float:
+    """Absolute cutoff below which Θ'_disc entries are cancellation noise.
+
+    Θ'_disc comes from subtracting kept-space projections of `left_half` and
+    `right_half`, so `‖left_half‖ · ‖right_half‖` sets the scale at which
+    roundoff enters. Both that product and Θ'_disc scale identically under
+    operand rescaling, keeping the cutoff scale-invariant.
+
+    Parameters
+    ----------
+    left_half:
+        Unprojected left half-contraction.
+    right_half:
+        Unprojected right half-contraction.
+
+    Returns
+    -------
+    float
+        Absolute threshold on `‖Θ'_disc‖` and its singular values.
+    """
+    return _CBE_TOL * left_half.norm() * right_half.norm()
+
+
+def _new_direction_right(
+    left_disc: Tensor,
+    right_disc: Tensor,
+    k_expand: int,
+    floor: float = 0.0,
+) -> Optional[Tensor]:
+    """Extract right-isometric complement vectors for the neighbor (forward sweep).
 
     Joins the discarded halves into Θ'_disc, then performs a truncated SVD
-    keeping only the `R = S·Vh` factor `N_R` — the new left-bond directions
-    for the far-side compressed-MPO tensor `C_j`. The other (left-isometric)
-    factor is not needed here: `C_i`'s expansion is obtained exactly via the
-    fill-in step instead (Eq. 15/16).
+    keeping only the right-isometric factor `Vh` as `N_R` — the new left-bond
+    directions for the far-side compressed-MPO tensor `C_j`. Leaving the
+    singular values out keeps `N_R` unit-norm and scale-invariant, so
+    `oplus(C_j, N_R)` remains right-isometric for `local_update_1s` and the
+    subsequent canonical split.
 
     Parameters
     ----------
@@ -376,27 +411,47 @@ def _new_direction_right(left_disc: Tensor, right_disc: Tensor, k_expand: int) -
         Discarded right half, axes `(d, p, q, u, v)`.
     k_expand:
         Maximum number of complement directions to keep.
+    floor:
+        Absolute singular-value cutoff from `_noise_floor`. Directions at or
+        below `floor` are dropped; returns `None` when none survive.
 
     Returns
     -------
-    Tensor
-        `N_R`, axes `(k, d, u, v)` — new left-bond directions for `C_j`.
+    Optional[Tensor]
+        Right-isometric `N_R` with axes `(k, d, u, v)`, or `None` when Θ'_disc
+        has no signal above `floor`.
     """
     theta_disc = _join_disc(left_disc, right_disc)
+    if not theta_disc.data or (floor > 0.0 and theta_disc.norm() <= floor):
+        return None
+
+    trunc: dict = {'nkeep': k_expand}
+    if floor > 0.0:
+        trunc['thresh'] = floor
+
+    # mode='LV' puts singular values in the discarded left factor L = U·S and
+    # returns the right-isometric Vh as the second factor.
     _, N_R = decomp(
-        theta_disc, axes=[0, 2, 3], mode='UR', trunc={'nkeep': k_expand},
+        theta_disc, axes=[0, 2, 3], mode='LV', trunc=trunc,
         itag=_COMPLEMENT_ITAG, flow='<<',
     )
+    if N_R.indices[0].dim == 0:
+        return None
     return N_R
 
 
-def _new_direction_left(left_disc: Tensor, right_disc: Tensor, k_expand: int) -> Tensor:
-    """Extract new right-bond complement vectors for the far-side tensor (backward sweep).
+def _new_direction_left(
+    left_disc: Tensor,
+    right_disc: Tensor,
+    k_expand: int,
+    floor: float = 0.0,
+) -> Optional[Tensor]:
+    """Extract left-isometric complement vectors for the neighbor (backward sweep).
 
-    Mirror of `_new_direction_right`: joins the discarded halves into
-    Θ'_disc, then performs a truncated SVD keeping only the `L = U·S`
-    factor `N_L` — the new right-bond directions for the far-side
-    compressed-MPO tensor `C_i` (site i-1 in a backward sweep).
+    Mirror of `_new_direction_right`: joins the discarded halves into Θ'_disc,
+    then performs a truncated SVD keeping only the left-isometric factor `U`
+    as `N_L` — the new right-bond directions for the far-side compressed-MPO
+    tensor `C_im1` (site i-1 in a backward sweep).
 
     Parameters
     ----------
@@ -406,108 +461,87 @@ def _new_direction_left(left_disc: Tensor, right_disc: Tensor, k_expand: int) ->
         Discarded right half, axes `(d, p, q, u, v)`.
     k_expand:
         Maximum number of complement directions to keep.
+    floor:
+        Absolute singular-value cutoff from `_noise_floor`. Directions at or
+        below `floor` are dropped; returns `None` when none survive.
 
     Returns
     -------
-    Tensor
-        `N_L`, axes `(c, k, r, s)` — new right-bond directions for `C_i`.
+    Optional[Tensor]
+        Left-isometric `N_L` with axes `(c, k, r, s)`, or `None` when Θ'_disc
+        has no signal above `floor`.
     """
     theta_disc = _join_disc(left_disc, right_disc)
+    if not theta_disc.data or (floor > 0.0 and theta_disc.norm() <= floor):
+        return None
+
+    trunc: dict = {'nkeep': k_expand}
+    if floor > 0.0:
+        trunc['thresh'] = floor
+
+    # mode='UR' returns the left-isometric U as the first factor and puts
+    # singular values in the discarded right factor R = S·Vh.
     N_L, _ = decomp(
-        theta_disc, axes=[0, 2, 3], mode='LV', trunc={'nkeep': k_expand},
+        theta_disc, axes=[0, 2, 3], mode='UR', trunc=trunc,
         itag=_COMPLEMENT_ITAG, flow='>>',
     )
     # N_L unmerged axes: (c, r, s, k); permute to (c, k, r, s).
     N_L.permute([0, 3, 1, 2], in_place=True)
+    if N_L.indices[1].dim == 0:
+        return None
     return N_L
 
 
 # ---------------------------------------------------------------------------
-# Exact environment fill-in (Eq. 15/16)
+# Neighbor re-orthogonalization
 # ---------------------------------------------------------------------------
 
-def _expand_env_right(
-    E_right_j: Tensor,
-    A_j: Tensor,
-    B_j: Tensor,
-    C_j: Tensor,
-    N_R: Tensor,
-) -> Tensor:
-    """Build the expanded right environment at site i (forward sweep).
+def _regauge_right(C_exp: Tensor, itag: str) -> Tensor:
+    """Restore exact right-isometry on a neighbor just expanded by `oplus`.
 
-    Computes two right-environment blocks via `step_right_env` — one from
-    the original (exact, uncompressed) `A_j`, `B_j`, `C_j` and one from the
-    complement `N_R` — and assembles them block-diagonally via `oplus`.
-    Only the `C`-bond axis differs between the two blocks (`A_j`, `B_j` are
-    shared), so the direct sum is applied to axis 0 only.
+    When `‖Θ'_disc‖` is much smaller than `‖left_half‖ · ‖right_half‖`,
+    contraction roundoff leaks a small kept-space component into `N_R`. A
+    1-site split of the stacked tensor drops the non-orthonormal bond factor
+    and recovers machine-precision isometry over the same row space.
 
     Parameters
     ----------
-    E_right_j:
-        Right environment at site j, axes `(C_right, A_right, B_right)`.
-    A_j:
-        Factor MPO A at site j (uncompressed), axes
-        `(left, right, phys_in, phys_internal)`.
-    B_j:
-        Factor MPO B at site j (uncompressed), axes
-        `(left, right, phys_internal_in, phys_out)`.
-    C_j:
-        Compressed MPO C at site j (uncompressed), axes
-        `(left, right, phys_in, phys_out)`.
-    N_R:
-        Complement tensor, axes `(k, right, phys_in, phys_out)`, treated as
-        a `C_j`-shaped tensor for `step_right_env`.
+    C_exp:
+        Stacked neighbor from `oplus`, axes `(left_exp, right, phys_in, phys_out)`.
+    itag:
+        Bond itag to keep on axis 0.
 
     Returns
     -------
     Tensor
-        Expanded right environment at site i, axes
-        `(C_right_exp, A_right, B_right)`.
+        Right-isometric tensor spanning the same space, same axis layout.
     """
-    E_orig = step_right_env(E_right_j, A_j, B_j, C_j)
-    E_new = step_right_env(E_right_j, A_j, B_j, N_R)
-    return oplus(E_orig, E_new, axes=[0])
+    _C, B = decomp(C_exp, axes=0, flow='<<', mode='LV')
+    B.retag(0, itag)
+    return B
 
 
-def _expand_env_left(
-    E_left_i: Tensor,
-    A_i: Tensor,
-    B_i: Tensor,
-    C_i: Tensor,
-    N_L: Tensor,
-) -> Tensor:
-    """Build the expanded left environment at site i (backward sweep).
+def _regauge_left(C_exp: Tensor, itag: str) -> Tensor:
+    """Restore exact left-isometry on a neighbor just expanded by `oplus`.
 
-    Mirror of `_expand_env_right`: computes two left-environment blocks from
-    the original `A_i`, `B_i`, `C_i` and the complement `N_L`, then
-    assembles them block-diagonally via `oplus` on the `C`-bond axis only.
+    Mirror of `_regauge_right`, over the `(left, phys_in, phys_out)` axes.
 
     Parameters
     ----------
-    E_left_i:
-        Left environment at site i, axes `(C_left, A_left, B_left)`.
-    A_i:
-        Factor MPO A at site i (uncompressed), axes
-        `(left, right, phys_in, phys_internal)`.
-    B_i:
-        Factor MPO B at site i (uncompressed), axes
-        `(left, right, phys_internal_in, phys_out)`.
-    C_i:
-        Compressed MPO C at site i (uncompressed), axes
-        `(left, right, phys_in, phys_out)`.
-    N_L:
-        Complement tensor, axes `(left, k, phys_in, phys_out)`, treated as a
-        `C_i`-shaped tensor for `step_left_env`.
+    C_exp:
+        Stacked neighbor from `oplus`, axes `(left, right_exp, phys_in, phys_out)`.
+    itag:
+        Bond itag to keep on axis 1.
 
     Returns
     -------
     Tensor
-        Expanded left environment at site i, axes
-        `(C_left_exp, A_left, B_left)`.
+        Left-isometric tensor spanning the same space, same axis layout.
     """
-    E_orig = step_left_env(E_left_i, A_i, B_i, C_i)
-    E_new = step_left_env(E_left_i, A_i, B_i, N_L)
-    return oplus(E_orig, E_new, axes=[0])
+    _C, A = decomp(C_exp, axes=1, flow='<<', mode='LV')
+    A.permute([1, 0, 2, 3], in_place=True)
+    A.retag(1, itag)
+    return A
 
 
 # ---------------------------------------------------------------------------
@@ -536,11 +570,13 @@ def expand_forward(
        (compressed) `A_j`, `B_j`.
     3. Discarded-space projection of each half, against `C_j` itself and
        against an orthonormal basis of what `C_i` spans (Eq. 12).
-    4. Truncated SVD of the joined discarded halves → `N_R`, the new
-       left-bond directions for `C_j` (Eq. 14).
-    5. Exact fill-in at site i using the *uncompressed* `A_j`, `B_j`, `C_j`,
-       and `N_R` (Eq. 15/16) — a direct contraction, no eigensolver.
-    6. Expansion of `C_j` via `oplus`.
+    4. Truncated SVD of the joined discarded halves → right-isometric `N_R`,
+       the new left-bond directions for `C_j` (Eq. 14). If no direction clears
+       the cancellation-noise floor, the bond stays unexpanded.
+    5. Expansion of `C_j` via `oplus`, re-orthogonalized to an exact right
+       isometry.
+    6. Exact environment step on the expanded `C_j` and direct 1-site fill-in
+       at site i using the *uncompressed* `A_j`, `B_j` (Eq. 15/16).
 
     Parameters
     ----------
@@ -588,12 +624,20 @@ def expand_forward(
     left_disc = _project_complement_left(left_half, _center_isometry_forward(C_i))
     right_disc = _project_complement_right(right_half, C_j)
 
-    N_R = _new_direction_right(left_disc, right_disc, k_expand)
+    floor = _noise_floor(left_half, right_half)
+    N_R = _new_direction_right(left_disc, right_disc, k_expand, floor)
 
-    # Exact fill-in at site i using the uncompressed operands.
-    E_right_i_exp = _expand_env_right(E_right_j, A_j, B_j, C_j, N_R)
+    # No genuine complement direction above roundoff: skip expansion and run a
+    # plain 1-site update on the existing bond.
+    if N_R is None:
+        E_right_i = step_right_env(E_right_j, A_j, B_j, C_j)
+        return local_update_1s(E_left_i, A_i, B_i, E_right_i), C_j, E_right_i
+
+    # Expand and re-orthogonalize C_j, then build the exact expanded environment
+    # in one step and fill in C_i using the uncompressed operands.
+    C_j_exp = _regauge_right(oplus(C_j, N_R, axes=[0]), C_j.itags[0])
+    E_right_i_exp = step_right_env(E_right_j, A_j, B_j, C_j_exp)
     C_i_exp = local_update_1s(E_left_i, A_i, B_i, E_right_i_exp)
-    C_j_exp = oplus(C_j, N_R, axes=[0])
 
     return C_i_exp, C_j_exp, E_right_i_exp
 
@@ -623,11 +667,13 @@ def expand_backward(
        (compressed) `A_i`, `B_i`.
     3. Discarded-space projection against `C_im1` itself and against an
        orthonormal basis of what `C_i` spans (Eq. 12).
-    4. Truncated SVD of the joined discarded halves → `N_L`, the new
-       right-bond directions for `C_im1` (Eq. 14).
-    5. Exact fill-in at site i using the *uncompressed* `A_im1`, `B_im1`,
-       `C_im1`, and `N_L` (Eq. 15/16).
-    6. Expansion of `C_im1` via `oplus`.
+    4. Truncated SVD of the joined discarded halves → left-isometric `N_L`,
+       the new right-bond directions for `C_im1` (Eq. 14). If no direction
+       clears the cancellation-noise floor, the bond stays unexpanded.
+    5. Expansion of `C_im1` via `oplus`, re-orthogonalized to an exact left
+       isometry.
+    6. Exact environment step on the expanded `C_im1` and direct 1-site
+       fill-in at site i using the *uncompressed* `A_im1`, `B_im1` (Eq. 15/16).
 
     Parameters
     ----------
@@ -675,11 +721,19 @@ def expand_backward(
     left_disc = _project_complement_left(left_half, C_im1)
     right_disc = _project_complement_right(right_half, _center_isometry_backward(C_i))
 
-    N_L = _new_direction_left(left_disc, right_disc, k_expand)
+    floor = _noise_floor(left_half, right_half)
+    N_L = _new_direction_left(left_disc, right_disc, k_expand, floor)
 
-    # Exact fill-in at site i using the uncompressed operands.
-    E_left_i_exp = _expand_env_left(E_left_im1, A_im1, B_im1, C_im1, N_L)
+    # No genuine complement direction above roundoff: skip expansion and run a
+    # plain 1-site update on the existing bond.
+    if N_L is None:
+        E_left_i = step_left_env(E_left_im1, A_im1, B_im1, C_im1)
+        return local_update_1s(E_left_i, A_i, B_i, E_right_i), C_im1, E_left_i
+
+    # Expand and re-orthogonalize C_im1, then build the exact expanded
+    # environment in one step and fill in C_i using the uncompressed operands.
+    C_im1_exp = _regauge_left(oplus(C_im1, N_L, axes=[1]), C_im1.itags[1])
+    E_left_i_exp = step_left_env(E_left_im1, A_im1, B_im1, C_im1_exp)
     C_i_exp = local_update_1s(E_left_i_exp, A_i, B_i, E_right_i)
-    C_im1_exp = oplus(C_im1, N_L, axes=[1])
 
     return C_i_exp, C_im1_exp, E_left_i_exp
