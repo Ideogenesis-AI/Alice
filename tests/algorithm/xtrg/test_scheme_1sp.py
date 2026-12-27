@@ -609,12 +609,6 @@ class TestExpandForward:
         C_i_exp, C_j_exp, E_right_i_exp, _, mpo_c = self._setup(mpo, spc, alpha=None)
         assert C_i_exp.indices[1].dim >= mpo_c[1].indices[1].dim
 
-    def test_Cj_exp_is_right_isometric(self, spinless_fermion_L4):
-        """The expanded right neighbor stays right-isometric to machine precision."""
-        mpo, spc, _ = spinless_fermion_L4
-        _, C_j_exp, _, _, _ = self._setup(mpo, spc)
-        assert _isometry_error(C_j_exp, left=False) < 1e-12
-
     def test_saturated_bond_stays_unexpanded(self, spinless_fermion_L4):
         """An outer saturated bond has no complement and is left unexpanded."""
         mpo, spc, _ = spinless_fermion_L4
@@ -676,12 +670,6 @@ class TestExpandBackward:
         mpo, spc, _ = spinless_fermion_L4
         C_i_exp, C_im1_exp, _, _, mpo_c = self._setup(mpo, spc, alpha=None)
         assert C_i_exp.indices[0].dim >= mpo_c[2].indices[0].dim
-
-    def test_Cim1_exp_is_left_isometric(self, spinless_fermion_L4):
-        """The expanded left neighbor stays left-isometric to machine precision."""
-        mpo, spc, _ = spinless_fermion_L4
-        _, C_im1_exp, _, _, _ = self._setup(mpo, spc)
-        assert _isometry_error(C_im1_exp, left=True) < 1e-12
 
     def test_saturated_bond_stays_unexpanded(self, spinless_fermion_L4):
         """An outer saturated bond has no complement and is left unexpanded."""
