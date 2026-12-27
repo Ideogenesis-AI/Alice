@@ -1054,7 +1054,7 @@ class TestXtrgSpinful:
             scheme='2s',
             tau_0=2 ** -6,
             n_steps=4,
-            taylor_order=8,
+            taylor_order=6,
             max_bond=None,
             n_sweeps=4,
         )
@@ -1076,7 +1076,7 @@ class TestXtrgSpinful:
             scheme='1sp',
             tau_0=2 ** -6,
             n_steps=4,
-            taylor_order=8,
+            taylor_order=6,
             max_bond=None,
             n_sweeps=4,
             expand_k=4,
