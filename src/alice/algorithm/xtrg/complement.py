@@ -493,58 +493,6 @@ def _new_direction_left(
 
 
 # ---------------------------------------------------------------------------
-# Neighbor re-orthogonalization
-# ---------------------------------------------------------------------------
-
-def _regauge_right(C_exp: Tensor, itag: str) -> Tensor:
-    """Restore exact right-isometry on a neighbor just expanded by `oplus`.
-
-    When `‖Θ'_disc‖` is much smaller than `‖left_half‖ · ‖right_half‖`,
-    contraction roundoff leaks a small kept-space component into `N_R`. A
-    1-site split of the stacked tensor drops the non-orthonormal bond factor
-    and recovers machine-precision isometry over the same row space.
-
-    Parameters
-    ----------
-    C_exp:
-        Stacked neighbor from `oplus`, axes `(left_exp, right, phys_in, phys_out)`.
-    itag:
-        Bond itag to keep on axis 0.
-
-    Returns
-    -------
-    Tensor
-        Right-isometric tensor spanning the same space, same axis layout.
-    """
-    _C, B = decomp(C_exp, axes=0, flow='<<', mode='LV')
-    B.retag(0, itag)
-    return B
-
-
-def _regauge_left(C_exp: Tensor, itag: str) -> Tensor:
-    """Restore exact left-isometry on a neighbor just expanded by `oplus`.
-
-    Mirror of `_regauge_right`, over the `(left, phys_in, phys_out)` axes.
-
-    Parameters
-    ----------
-    C_exp:
-        Stacked neighbor from `oplus`, axes `(left, right_exp, phys_in, phys_out)`.
-    itag:
-        Bond itag to keep on axis 1.
-
-    Returns
-    -------
-    Tensor
-        Left-isometric tensor spanning the same space, same axis layout.
-    """
-    _C, A = decomp(C_exp, axes=1, flow='<<', mode='LV')
-    A.permute([1, 0, 2, 3], in_place=True)
-    A.retag(1, itag)
-    return A
-
-
-# ---------------------------------------------------------------------------
 # Public expansion functions
 # ---------------------------------------------------------------------------
 
@@ -573,8 +521,7 @@ def expand_forward(
     4. Truncated SVD of the joined discarded halves → right-isometric `N_R`,
        the new left-bond directions for `C_j` (Eq. 14). If no direction clears
        the cancellation-noise floor, the bond stays unexpanded.
-    5. Expansion of `C_j` via `oplus`, re-orthogonalized to an exact right
-       isometry.
+    5. Expansion of `C_j` via `oplus`.
     6. Exact environment step on the expanded `C_j` and direct 1-site fill-in
        at site i using the *uncompressed* `A_j`, `B_j` (Eq. 15/16).
 
@@ -633,9 +580,11 @@ def expand_forward(
         E_right_i = step_right_env(E_right_j, A_j, B_j, C_j)
         return local_update_1s(E_left_i, A_i, B_i, E_right_i), C_j, E_right_i
 
-    # Expand and re-orthogonalize C_j, then build the exact expanded environment
-    # in one step and fill in C_i using the uncompressed operands.
-    C_j_exp = _regauge_right(oplus(C_j, N_R, axes=[0]), C_j.itags[0])
+    # Expand C_j, then build the exact expanded environment in one step and fill
+    # in C_i using the uncompressed operands. Roundoff can leave N_R a tiny
+    # kept-space component, but the stack is not re-orthogonalized: the next
+    # local update overwrites the center, so the error does not accumulate.
+    C_j_exp = oplus(C_j, N_R, axes=[0])
     E_right_i_exp = step_right_env(E_right_j, A_j, B_j, C_j_exp)
     C_i_exp = local_update_1s(E_left_i, A_i, B_i, E_right_i_exp)
 
@@ -670,8 +619,7 @@ def expand_backward(
     4. Truncated SVD of the joined discarded halves → left-isometric `N_L`,
        the new right-bond directions for `C_im1` (Eq. 14). If no direction
        clears the cancellation-noise floor, the bond stays unexpanded.
-    5. Expansion of `C_im1` via `oplus`, re-orthogonalized to an exact left
-       isometry.
+    5. Expansion of `C_im1` via `oplus`.
     6. Exact environment step on the expanded `C_im1` and direct 1-site
        fill-in at site i using the *uncompressed* `A_im1`, `B_im1` (Eq. 15/16).
 
@@ -730,9 +678,10 @@ def expand_backward(
         E_left_i = step_left_env(E_left_im1, A_im1, B_im1, C_im1)
         return local_update_1s(E_left_i, A_i, B_i, E_right_i), C_im1, E_left_i
 
-    # Expand and re-orthogonalize C_im1, then build the exact expanded
-    # environment in one step and fill in C_i using the uncompressed operands.
-    C_im1_exp = _regauge_left(oplus(C_im1, N_L, axes=[1]), C_im1.itags[1])
+    # Expand C_im1, then build the exact expanded environment in one step and
+    # fill in C_i using the uncompressed operands. As in the forward sweep, the
+    # stack needs no re-orthogonalization.
+    C_im1_exp = oplus(C_im1, N_L, axes=[1])
     E_left_i_exp = step_left_env(E_left_im1, A_im1, B_im1, C_im1_exp)
     C_i_exp = local_update_1s(E_left_i_exp, A_i, B_i, E_right_i)
 
