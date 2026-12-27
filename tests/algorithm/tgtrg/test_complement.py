@@ -557,7 +557,11 @@ class TestRegauge:
         theta_disc = _discarded_bulk(_project_complement_left(lh, Q),
                                      _project_complement_right(rh,
                                                                rho[FWD_SITE + 1]))
-        _N_L, N_R = _complement_vectors(theta_disc, 3, '<<',
+        # Keep 4 vectors so the 3-fold degenerate triplet at ~1.037e-5 (charges
+        # -4, 0, +4) is taken whole. At k = 3, tie-breaking can drop the charge-0
+        # vector in favor of +/-4, which lie outside the neighbor's sectors and
+        # hide the non-orthogonality defect.
+        _N_L, N_R = _complement_vectors(theta_disc, 4, '<<',
                                         _noise_floor(lh, rh))
 
         stacked = oplus(rho[FWD_SITE + 1], N_R, axes=[0])
