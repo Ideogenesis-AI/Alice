@@ -20,15 +20,26 @@
 
 from __future__ import annotations
 
+import copy
 import math
 
 import pytest
 import torch
-from nicole import Direction, Tensor, einsum
+from nicole import Direction, Tensor, einsum, identity, load_space
 from nicole.index import Index, Sector
 
-from alice.network import MPS, iMPO, iMPS, iNetwork
-
+from alice.network import (
+    MPS,
+    build_ihamiltonian,
+    build_interaction,
+    iMPO,
+    iMPS,
+    iNetwork,
+    init_mps,
+    observe,
+    window_mpo,
+)
+from alice.network.infinite import _qr_positive
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -376,6 +387,35 @@ class TestContainerAndIO:
 
 
 # ---------------------------------------------------------------------------
+# Sign-fixed QR
+# ---------------------------------------------------------------------------
+
+class TestQRPositive:
+    """The QR factorization behind the gauge iterations."""
+
+    @pytest.mark.parametrize("dtype", [
+        torch.float32, torch.complex64, torch.float64, torch.complex128,
+    ])
+    def test_subnormal_diagonal_stays_finite(self, spin_space, dtype):
+        """A diagonal entry too small to divide by does not produce NaN."""
+        Spc, _ = spin_space
+        bond = _bond(Spc.group, (0,), dim=2)
+        t = Tensor.zeros([bond, bond.flip()], itags=['a', 'b'], dtype=dtype)
+        blk = next(iter(t.data.values()))
+        blk[0, 0] = -1.0
+        blk[1, 1] = -torch.finfo(dtype).tiny / 1024
+
+        # The factorization groups at least two axes, so add a trivial one.
+        t.insert_index(1, direction=Direction.IN, itag='c')
+
+        q, r = _qr_positive(t, [0, 1], 'bond')
+
+        for factor in (q, r):
+            assert all(torch.isfinite(b).all() for b in factor.data.values())
+        assert float((einsum('acd,db->acb', q, r) - t).norm()) < 1e-6
+
+
+# ---------------------------------------------------------------------------
 # Canonical form
 # ---------------------------------------------------------------------------
 
@@ -675,3 +715,255 @@ class TestRepr:
         text = repr(iNetwork(list(imps), itag_prefix='A'))
         assert text.startswith('iNetwork(N=3,')
         assert text.count('-') == 2
+
+
+# ---------------------------------------------------------------------------
+# iMPO.compact
+# ---------------------------------------------------------------------------
+
+class TestIMPOCompact:
+    """Interior-preserving compression of upper-triangular Hamiltonian iMPOs."""
+
+    def _mg_impo(self, symmetry='U1', N=2, trunc=None):
+        """Build a Majumdar-Ghosh iMPO whose NN and NNN terms share a prefix."""
+        cfg = {
+            'geometry': {
+                'lattice': 'chain', 'lx': N, 'bcx': 'IBC', 'n2x': True, 'n3x': True,
+            },
+            'model': {
+                'category': 'bosonic', 'label': 'Heisenberg',
+                'symmetry': symmetry, 'spin': 0.5, 'J': 1.0, 'Jp': 0.5,
+            },
+        }
+        intrs, spc, geo = build_interaction(cfg)
+        return build_ihamiltonian(intrs, geo.L, spc, trunc=trunc)
+
+    def test_compact_compresses_raw_majumdar_ghosh(self, spin_space):
+        """Compacting a raw Majumdar-Ghosh iMPO reduces [11, 11] to [8, 8]."""
+        # Build without truncation so NN and NNN keep separate spin channels.
+        impo = self._mg_impo('U1', N=2, trunc={'thresh': 0})
+        assert impo.bond_dims == [11, 11]
+
+        spc, ops = spin_space
+        mps = init_mps(6, spc, ops, bond_dim=8, seed=4)
+        ref = observe(mps, window_mpo(impo, 6))
+
+        # Interior compression merges the shared leading S4 channel.
+        impo.compact()
+        assert impo.bond_dims == [8, 8]
+        assert observe(mps, window_mpo(impo, 6)) == pytest.approx(ref, abs=1e-12)
+
+    def test_compact_zero_thresh_is_noop(self):
+        """Passing exact thresh=0 leaves the iMPO untouched."""
+        impo = self._mg_impo('U1', N=2, trunc={'thresh': 0})
+        before = [t.clone() for t in impo]
+
+        impo.compact({'thresh': 0})
+
+        assert impo.bond_dims == [11, 11]
+        for orig, curr in zip(before, impo):
+            assert float((orig - curr).norm()) == 0.0
+
+    def test_compact_is_idempotent(self, spin_space):
+        """Compacting an already compacted iMPO keeps dims and physics intact."""
+        impo = self._mg_impo('U1', N=2)
+        assert impo.bond_dims == [8, 8]
+
+        spc, ops = spin_space
+        mps = init_mps(6, spc, ops, bond_dim=8, seed=9)
+        ref = observe(mps, window_mpo(impo, 6))
+
+        impo.compact()
+
+        assert impo.bond_dims == [8, 8]
+        assert observe(mps, window_mpo(impo, 6)) == pytest.approx(ref, abs=1e-12)
+
+    def _long_range_impo(self, couplings, trunc=None):
+        """Build a one-site Heisenberg iMPO with `couplings[r - 1]` at range `r`."""
+        intrs, spc, _ = build_interaction({
+            'geometry': {'lattice': 'chain', 'lx': 1, 'bcx': 'IBC'},
+            'model': {
+                'category': 'bosonic', 'label': 'Heisenberg',
+                'symmetry': 'U1', 'spin': 0.5, 'J': 1.0,
+            },
+        })
+        stretched = []
+        for intr in intrs:
+            # An identity string carries the operator charge across the sites
+            # between the two ends.
+            charge = identity(intr.leading_tnsr.indices[1].flip())
+            string = einsum('ab,rs->abrs', charge, identity(spc))
+            for r, cpl in enumerate(couplings, start=1):
+                term = copy.copy(intr)
+                term.terminal_site = term.leading_site + r
+                term.intermid_tnsr = string
+                term.cpl = intr.cpl * cpl
+                stretched.append(term)
+        return build_ihamiltonian(stretched, 1, spc, trunc=trunc)
+
+    @pytest.mark.parametrize("scale", [1e-8, 1e-5, 1.0, 1e5])
+    def test_compact_keeps_long_range_terms_at_any_scale(self, spin_space, scale):
+        """A small overall coupling does not cut the longest strings short."""
+        couplings = [scale / r**2 for r in range(1, 9)]
+        impo = self._long_range_impo(couplings)
+
+        spc, ops = spin_space
+        mps = init_mps(12, spc, ops, bond_dim=8, seed=3)
+        raw = self._long_range_impo(couplings, trunc={'thresh': 0})
+        ref = observe(mps, window_mpo(raw, 12))
+
+        # Three spin channels on each of the eight ranges, plus start and finish.
+        assert impo.bond_dims == [26]
+        assert observe(mps, window_mpo(impo, 12)) == pytest.approx(ref, rel=1e-10, abs=0)
+
+    @pytest.mark.parametrize("tail, bond_dim", [(1e-3, 26), (1e-5, 26), (1e-8, 23)])
+    def test_compact_keeps_weak_long_range_tail(self, spin_space, tail, bond_dim):
+        """A weak tail survives next to a nearest-neighbor term of order one.
+
+        The tail enters the Gram matrix squared, so `1e-8` is invisible there
+        in double precision although it is well above the default threshold.
+
+        The couplings `J(a + b - 1)` form an anti-triangular matrix, whose
+        smallest singular value scales as `tail**2`. At `1e-8` that one is
+        below the threshold, and its spin triplet is rightly truncated.
+        """
+        couplings = [1.0] + [tail / r**2 for r in range(2, 9)]
+        impo = self._long_range_impo(couplings)
+
+        spc, ops = spin_space
+        mps = init_mps(12, spc, ops, bond_dim=8, seed=3)
+        raw = self._long_range_impo(couplings, trunc={'thresh': 0})
+        ref = observe(mps, window_mpo(raw, 12))
+
+        assert impo.bond_dims == [bond_dim]
+        assert observe(mps, window_mpo(impo, 12)) == pytest.approx(ref, abs=1e-13)
+
+    def test_compact_nkeep_caps_interior_bond(self):
+        """`nkeep` caps the interior bond dimension so total dim <= nkeep + 2."""
+        impo = self._mg_impo('U1', N=2, trunc={'thresh': 0})
+
+        impo.compact({'nkeep': 3})
+
+        assert all(d <= 5 for d in impo.bond_dims)
+
+    def test_compact_su2(self):
+        """Interior compression works for generic SU(2) symmetry."""
+        impo = self._mg_impo('SU2', N=2, trunc={'thresh': 0})
+        assert impo.bond_dims == [5, 5]
+
+        spc, ops = load_space('Spin', 'SU2', {'J': 0.5})
+        mps = init_mps(6, spc, ops, bond_dim=8, seed=2)
+        ref = observe(mps, window_mpo(impo, 6))
+
+        impo.compact()
+
+        assert impo.bond_dims == [4, 4]
+        assert observe(mps, window_mpo(impo, 6)) == pytest.approx(ref, abs=1e-12)
+
+    def test_compact_complex128(self, spin_space):
+        """Interior compression preserves complex128 tensors and expectation values."""
+        impo = self._mg_impo('U1', N=2, trunc={'thresh': 0})
+        impo.to(dtype=torch.complex128)
+
+        spc, ops = spin_space
+        mps = init_mps(6, spc, ops, bond_dim=8, seed=6)
+        mps.to(dtype=torch.complex128)
+        ref = observe(mps, window_mpo(impo, 6))
+
+        impo.compact()
+
+        assert impo.bond_dims == [8, 8]
+        assert all(t.dtype == torch.complex128 for t in impo)
+        assert observe(mps, window_mpo(impo, 6)) == pytest.approx(ref, abs=1e-12)
+
+    @pytest.mark.parametrize("dtype", [torch.float32, torch.complex64])
+    def test_compact_single_precision(self, spin_space, caplog, dtype):
+        """Single precision converges and compresses with the default options."""
+        couplings = [1.0 / r**2 for r in range(1, 9)]
+        impo = self._long_range_impo(couplings, trunc={'thresh': 0})
+
+        spc, ops = spin_space
+        mps = init_mps(12, spc, ops, bond_dim=8, seed=3)
+        ref = observe(mps, window_mpo(impo, 12))
+
+        impo.to(dtype=dtype)
+        with caplog.at_level('WARNING', logger='alice.network.compaction'):
+            impo.compact()
+
+        # Neither sweep may run into its budget on a finite-range Hamiltonian.
+        assert not caplog.records
+        assert impo.bond_dims == [26]
+        assert all(t.dtype == dtype for t in impo)
+
+        # Measure in double precision so that only the compression is tested.
+        impo.to(dtype=torch.promote_types(dtype, torch.float64))
+        mps.to(dtype=impo[0].dtype)
+        assert observe(mps, window_mpo(impo, 12)) == pytest.approx(ref, rel=1e-5)
+
+    @pytest.mark.parametrize("device", [
+        pytest.param('cuda', marks=pytest.mark.skipif(
+            not torch.cuda.is_available(), reason="CUDA is not available")),
+        pytest.param('mps', marks=pytest.mark.skipif(
+            not torch.backends.mps.is_available(), reason="MPS is not available")),
+    ])
+    @pytest.mark.parametrize("symmetry, bond_dim", [('U1', 8), ('SU2', 4)])
+    def test_compact_stays_on_device(self, device, symmetry, bond_dim):
+        """An iMPO away from the default device is compressed where it lives."""
+        impo = self._mg_impo(symmetry, N=2, trunc={'thresh': 0})
+        # MPS has no double precision, so the comparison runs in single.
+        impo.to(device=device, dtype=torch.float32)
+
+        impo.compact({'thresh': 1e-5})
+
+        assert impo.bond_dims == [bond_dim, bond_dim]
+        assert all(t.device.type == device for t in impo)
+        assert all(t.dtype == torch.float32 for t in impo)
+
+    def test_compact_rejects_random_impo(self, spin_space):
+        """A random non-Hamiltonian iMPO cannot be compacted as an automaton."""
+        with pytest.raises(ValueError):
+            _impo(spin_space, 2).compact()
+
+    def test_compact_rejects_small_vacuum_sector(self, spin_space):
+        """Bonds with vacuum sector dim < 2 lack start/finish channels."""
+        Spc, _ = spin_space
+        bulk = _bond(Spc.group, (0,), dim=1)
+        tensors = [
+            Tensor.random(
+                [bulk, bulk.flip(), Spc, Spc.flip()],
+                seed=i,
+                itags=[f'W{i % 2:02d}', f'W{(i + 1) % 2:02d}', f's{i:02d}', f's{i:02d}'],
+            )
+            for i in range(2)
+        ]
+
+        with pytest.raises(ValueError, match='vacuum'):
+            iMPO(tensors).compact()
+
+    def test_compact_rejects_nonzero_lower_triangle(self):
+        """Breaking upper-triangularity is detected and rejected."""
+        impo = self._mg_impo('U1', N=2)
+        w0 = impo[0].clone()
+
+        # Perturb the (finish, start) entry inside the vacuum-vacuum block.
+        for key, blk in w0.data.items():
+            if key[0] == 0 and key[1] == 0:
+                blk[-1, 0, :, :] = 0.5
+        impo[0] = w0
+
+        with pytest.raises(ValueError, match='upper-triangular'):
+            impo.compact()
+
+    def test_compact_rejects_non_identity_corner(self):
+        """Scaling the (start, start) identity corner is detected and rejected."""
+        impo = self._mg_impo('U1', N=2)
+        w0 = impo[0].clone()
+
+        # Break the diagonal identity in the (start, start) vacuum slot.
+        for key, blk in w0.data.items():
+            if key[0] == 0 and key[1] == 0:
+                blk[0, 0, :, :] *= 2.0
+        impo[0] = w0
+
+        with pytest.raises(ValueError, match='identity'):
+            impo.compact()

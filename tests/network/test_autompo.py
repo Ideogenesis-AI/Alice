@@ -26,8 +26,6 @@ from dataclasses import dataclass
 import numpy as np
 import pytest
 
-from nicole import Direction, Tensor, einsum, identity
-
 from alice.algorithm.dmrg import dmrg
 from alice.network import (
     Interaction,
@@ -39,82 +37,7 @@ from alice.network import (
 )
 from alice.physics.system import build_fermionic
 
-
-# ---------------------------------------------------------------------------
-# Local 4-order helpers (same construction as system.py / plugins)
-# ---------------------------------------------------------------------------
-
-def _make_leading4(op3: Tensor) -> Tensor:
-    op4 = op3.clone()
-    op4.insert_index(0, direction=Direction.IN, itag='_aux_')
-    return op4.permute([0, 3, 1, 2])
-
-
-def _make_terminal4(op3: Tensor) -> Tensor:
-    op4 = op3.clone()
-    op4.insert_index(3, direction=Direction.OUT, itag='_aux_')
-    return op4.permute([2, 3, 0, 1])
-
-
-def _make_intermid4(string_op: Tensor, leading_tnsr: Tensor) -> Tensor:
-    op_idx_out = leading_tnsr.indices[1]
-    op_id = identity(op_idx_out.flip())
-    return einsum('op,rs->oprs', op_id, string_op)
-
-
-def _channel_templates(ops):
-    """Build single-channel fermionic MPO templates from build_fermionic ops."""
-    C4 = _make_leading4(ops['C'])
-    C4dag = _make_terminal4(ops['Cd'])
-    F4 = _make_leading4(ops['F'])
-    F4dag = _make_terminal4(ops['Fd'])
-    C4mid = _make_intermid4(ops['Z'], C4)
-    F4mid = _make_intermid4(ops['Z'], F4)
-    return {
-        'C4': C4, 'C4dag': C4dag, 'C4mid': C4mid,
-        'F4': F4, 'F4dag': F4dag, 'F4mid': F4mid,
-        'I4': ops['I4'], 'N4': ops['N4'],
-    }
-
-
-def _onebody_window(i: int, j: int, ch: dict) -> list:
-    """Window for the one-body channel connected to c†_j c_i.
-
-    Channel convention matching `oplus(G, Gdag)` pairing with cpl=+1:
-
-    - create-left / annihilate-right → C4 / C4dag → c†_left c_right
-    - annihilate-left / create-right → F4 / F4dag → c†_right c_left
-
-    Alice's Jordan-Wigner strings are already absorbed into these templates,
-    so both channels use positive coupling when combined into Hermitian hopping.
-    """
-    if i == j:
-        return [ch['N4'].clone()]
-    left, right = (i, j) if i < j else (j, i)
-    span = right - left + 1
-    if j > i:
-        leading, mid, terminal = ch['F4'], ch['F4mid'], ch['F4dag']
-    else:
-        leading, mid, terminal = ch['C4'], ch['C4mid'], ch['C4dag']
-    window = [leading.clone()]
-    for _ in range(span - 2):
-        window.append(mid.clone())
-    window.append(terminal.clone())
-    return window
-
-
-def _four_op_window(m: int, n: int, k: int, l: int, ch: dict) -> list:
-    """Concatenate two disjoint one-body windows for (c†_m c_l)(c†_n c_k)."""
-    a_hi = max(m, l)
-    b_lo = min(n, k)
-    assert a_hi < b_lo, (
-        f"Factors must be disjoint and ordered: "
-        f"[{min(m, l)},{a_hi}] then [{b_lo},{max(n, k)}]"
-    )
-    win_a = _onebody_window(l, m, ch)
-    win_b = _onebody_window(k, n, ch)
-    gap = [ch['I4'].clone() for _ in range(b_lo - a_hi - 1)]
-    return win_a + gap + win_b
+from .conftest import fermion_channels, four_op_window, onebody_window
 
 
 def _hc_window_and_sites(m, n, k, l, ch):
@@ -123,10 +46,10 @@ def _hc_window_and_sites(m, n, k, l, ch):
     # so no extra fermion sign is applied on either the term or its conjugate.
     if max(l, m) < min(k, n):
         sites = [l, k, n, m]
-        return _four_op_window(l, k, n, m, ch), sites
+        return four_op_window(l, k, n, m, ch), sites
     if max(k, n) < min(l, m):
         sites = [k, l, m, n]
-        return _four_op_window(k, l, m, n, ch), sites
+        return four_op_window(k, l, m, n, ch), sites
     raise ValueError(f"Cannot order HC factors for (m,n,k,l)=({m},{n},{k},{l})")
 
 
@@ -249,8 +172,8 @@ class TestFourOperatorMPO:
     )
     def test_dmrg_energy_matches_jw(self, ferm_u1, L, m, n, k, l):
         spc, ops = ferm_u1
-        ch = _channel_templates(ops)
-        window = _four_op_window(m, n, k, l, ch)
+        ch = fermion_channels(ops)
+        window = four_op_window(m, n, k, l, ch)
         intr = InteractionNSite(
             cpl=1.0, label=['TEST', 'PAIR'], sites=[m, n, k, l], tnsrs=window,
         )
@@ -280,9 +203,9 @@ class TestFourOperatorMPO:
     def test_gapped_window_structure(self, ferm_u1):
         """Gapped factors insert I4 between the two one-body channels."""
         _, ops = ferm_u1
-        ch = _channel_templates(ops)
+        ch = fermion_channels(ops)
         # l=0,m=1,n=3,k=4 → factors [0,1] and [3,4] with one I4 gap
-        window = _four_op_window(1, 3, 4, 0, ch)
+        window = four_op_window(1, 3, 4, 0, ch)
         assert len(window) == 5
         # Middle tensor is identity on the physical space (gap site 2).
         assert window[2].indices[0].dim == 1
@@ -294,7 +217,7 @@ class TestFourOperatorMPO:
         L = 4
         m, n = 0, 2
         spc, ops = ferm_u1
-        ch = _channel_templates(ops)
+        ch = fermion_channels(ops)
         window = [
             ch['N4'].clone(),
             ch['I4'].clone(),
@@ -315,7 +238,7 @@ class TestFourOperatorMPO:
         """C and F channels together reproduce the G4/G4dag Hermitian hopping."""
         L = 4
         spc, ops = ferm_u1
-        ch = _channel_templates(ops)
+        ch = fermion_channels(ops)
 
         hop = Interaction2Site(
             cpl=1.0,
@@ -329,8 +252,8 @@ class TestFourOperatorMPO:
 
         # Both channels use cpl=+1: Alice's JW strings make F…Fdag match
         # the G4 annihilation/creation pairing without an extra minus.
-        win_c = _onebody_window(1, 0, ch)  # c†_0 c_1
-        win_f = _onebody_window(0, 1, ch)  # c†_1 c_0
+        win_c = onebody_window(1, 0, ch)  # c†_0 c_1
+        win_f = onebody_window(0, 1, ch)  # c†_1 c_0
         intr_c = InteractionNSite(
             cpl=1.0, sites=[0, 1], tnsrs=[t.clone() for t in win_c],
         )

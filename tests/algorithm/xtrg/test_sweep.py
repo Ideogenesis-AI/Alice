@@ -304,11 +304,14 @@ class TestTruncationScale:
         dims, dw = _sweep_once(rho, scheme, opts)
         dims_small, dw_small = _sweep_once(_rescaled(rho, 1e-2), scheme, opts)
         dims_large, dw_large = _sweep_once(_rescaled(rho, 1e2), scheme, opts)
+        dims_huge, dw_huge = _sweep_once(_rescaled(rho, 1e3), scheme, opts)
 
         assert dims_small == dims, f"{dims_small} != {dims} under a 1e-2 rescaling"
         assert dims_large == dims, f"{dims_large} != {dims} under a 1e2 rescaling"
+        assert dims_huge == dims, f"{dims_huge} != {dims} under a 1e3 rescaling"
         assert dw_small == pytest.approx(dw, abs=1e-12)
         assert dw_large == pytest.approx(dw, abs=1e-12)
+        assert dw_huge == pytest.approx(dw, abs=1e-12)
 
     def test_threshold_actually_truncates(self, spinless_fermion_L4):
         """A loose relative threshold cuts bonds a zero threshold would keep.

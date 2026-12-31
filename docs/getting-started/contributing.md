@@ -6,7 +6,7 @@ If you have never used GitHub before, don't worry: this page walks through every
 
 ## Ways to Contribute
 
-- **Implement a new algorithm.** Each algorithm (TDVP, TgTRG, XTRG, TaSK) is an independent unit on top of the shared MPS/MPO core. If you have expertise in one of these methods, your involvement is especially valued. See [Algorithm contributions](#algorithm-contributions) below.
+- **Implement a new algorithm.** Each algorithm (DMRG, VUMPS, TDVP, TgTRG, XTRG) is an independent unit on top of the shared MPS/MPO core. If you have expertise in one of these methods, your involvement is especially valued. See [Algorithm contributions](#algorithm-contributions) below.
 - **Fix a bug or improve an existing algorithm.**
 - **Improve the documentation.** Clear, accurate docs are as important as correct code.
 - **Report issues and request features** via [GitHub Issues](https://github.com/Ideogenesis-AI/Alice/issues).
@@ -136,11 +136,10 @@ A maintainer will review your pull request and may request changes. Respond to c
 
 ## Code Style
 
-Alice enforces consistent code style with `ruff`. Before pushing, run:
+Alice checks code style with `ruff`. Before pushing, run the linter and make sure your change adds no new kinds of violation:
 
 ```bash
-ruff check src/ tests/
-ruff format src/ tests/
+ruff check src/
 ```
 
 Additional conventions:
@@ -160,7 +159,7 @@ Alice uses `pytest`. Tests live under `tests/`, mirroring the `src/alice/` packa
 | Package | Test directory |
 |---------|---------------|
 | `alice.network` | `tests/network/` |
-| `alice.algorithm.dmrg` | `tests/algorithm/` |
+| `alice.algorithm.<name>` | `tests/algorithm/<name>/` |
 | `alice.physics` | `tests/physics/` |
 
 Run all tests:
@@ -172,7 +171,7 @@ pytest
 Run a specific module:
 
 ```bash
-pytest tests/network/test_mps.py -v
+pytest tests/network/test_network.py -v
 ```
 
 Run only fast tests (skip slow ones):
@@ -210,7 +209,7 @@ Alice is structured around a shared core (MPS, MPO, network infrastructure) on t
 - Individual algorithms can be contributed, extended, and maintained by different people.
 - Each contributor's work is attributed accordingly. Algorithm ownership is tracked in the source file headers and the release notes.
 
-If you want to implement one of the planned algorithms (TDVP, TgTRG, XTRG, TaSK) or take ownership of its maintenance, please [open an issue](https://github.com/Ideogenesis-AI/Alice/issues) first to discuss the design and coordinate with the maintainers. Early design discussion prevents duplicate work and ensures the implementation integrates cleanly with the shared core.
+If you want to implement a planned algorithm (currently TaSK), propose a new one, or take ownership of the maintenance of an existing one, please [open an issue](https://github.com/Ideogenesis-AI/Alice/issues) first to discuss the design and coordinate with the maintainers. Early design discussion prevents duplicate work and ensures the implementation integrates cleanly with the shared core.
 
 ---
 

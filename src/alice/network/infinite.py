@@ -109,9 +109,6 @@ _GAUGE_ITAG = '_gauge_'
 # against each other by accident.
 _SCHMIDT_ITAGS = ('_schmidt_L_', '_schmidt_R_')
 
-# Guards the division that pulls a phase out of a diagonal entry.
-_TINY = 1e-300
-
 
 def _scale_axis(blk: torch.Tensor, scale: torch.Tensor, axis: int) -> None:
     """Multiply `blk` along `axis` by the per-index factors in `scale`."""
@@ -161,8 +158,11 @@ def _qr_positive(
         # leading slice holds the whole matrix for a generic group too.
         diag = torch.diagonal(blk.reshape(blk.shape[0], blk.shape[1], -1)[:, :, 0])
         mag = diag.abs()
+        # A subnormal entry is as good as zero and keeps phase 1: complex
+        # division by a subnormal overflows, which would spread NaN over Q.
+        tiny = torch.finfo(blk.dtype).tiny
         phase = torch.where(
-            mag > 0, diag / mag.clamp_min(_TINY), torch.ones_like(diag)
+            mag >= tiny, diag / mag.clamp_min(tiny), torch.ones_like(diag)
         )
         # A rectangular R has rows past the diagonal; those keep phase 1.
         full = torch.ones(blk.shape[0], dtype=blk.dtype, device=blk.device)
@@ -1060,10 +1060,11 @@ class iMPO(iNetwork):  # noqa: N801 — physics convention
     itag `s{i:02d}` at site *i*, differentiated by opposite directions.
 
     A Hamiltonian iMPO built by `build_ihamiltonian` additionally carries
-    the upper-triangular automaton structure: bond sector `0` is the "start"
-    channel and the last bond sector is the "finish" channel, both acting as
-    the identity on the diagonal. The environment solver relies on that
-    structure, so an iMPO is never canonicalized or compressed.
+    the upper-triangular automaton structure: offset `0` in the vacuum sector
+    is the "start" channel and offset `-1` in the vacuum sector is the
+    "finish" channel, both acting as the identity on the diagonal. `compact`
+    compresses the interior operator channels in place while keeping both
+    boundary channels intact for `boundary_vectors`, `window_mpo`, and VUMPS.
     """
 
     def __init__(
@@ -1118,3 +1119,39 @@ class iMPO(iNetwork):  # noqa: N801 — physics convention
     def __repr__(self) -> str:
         from alice.network.display import infinite_summary
         return infinite_summary(self)
+
+    def compact(self, trunc: Optional[dict] = None) -> None:
+        """Compress an upper-triangular Hamiltonian iMPO in place.
+
+        Applies interior-only canonical compression (`G_b = diag(1, M_b, 1)`),
+        reducing the interior operator channels while keeping the start channel
+        (vacuum offset `0`), finish channel (vacuum offset `-1`), and diagonal
+        identities untouched. Both VUMPS fixed-point equations and every finite
+        cut `window_mpo(impo, L)` remain invariant up to the truncation
+        threshold.
+
+        Parameters
+        ----------
+        trunc:
+            Truncation options forwarded to the interior Hankel SVD
+            (`decomp(..., mode='SVD')`). Defaults to `{'thresh': 1e-14}` when
+            `None`, raised to about `5e-6` in single precision, where `1e-14`
+            would keep every channel. Pass `{'thresh': 0}` (without
+            `'nkeep'`) to skip truncation. Note that `'nkeep'` caps the
+            interior bond dimension, so the resulting total bond dimension is
+            at most `nkeep + 2`.
+
+        Raises
+        ------
+        ValueError
+            If the iMPO does not carry the upper-triangular Hamiltonian
+            automaton structure (missing start/finish channels in the vacuum
+            sector, non-identity diagonal corners, or non-zero lower-triangular
+            blocks).
+        """
+        # Imported here because the compaction module builds on the sign-fixed QR
+        # defined above.
+        from alice.network.compaction import compact_automaton
+
+        self._tensors = compact_automaton(self._tensors, trunc)
+        self._validate()
