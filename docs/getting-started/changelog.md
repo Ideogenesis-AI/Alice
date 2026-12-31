@@ -1,5 +1,134 @@
 # Changelog
 
+## [0.5.3] - 2026-12-31
+
+**Compressed iMPOs and N-Site Windows**
+
+Lets `build_ihamiltonian` take `InteractionNSite` windows, the form four-fermion and
+other multi-site terms already take on a finite chain, and compresses the Hamiltonian
+iMPO those windows produce. `iMPO.compact` acts only on the interior operator channels,
+with gauge `diag(1, M_b, 1)`, so the start and finish channels stay where
+`boundary_vectors`, `window_mpo`, and the VUMPS environment solver read them. By default
+the builder shares identical window prefixes and then compresses: a Majumdar-Ghosh cell
+drops from `[11, 11]` to `[8, 8]`, and a range-16 exponential hopping automaton drops
+from `[274, 274]` to `[34, 34]`. Also here: the XTRG `'1sp'` complement now returns
+isometric vectors, so the expansion is independent of the scale of its operands. No
+breaking API changes.
+
+### N-Site Windows on the Infinite Chain
+
+- `build_ihamiltonian` accepts `InteractionNSite` beside the one-site and two-site
+  paths. v0.5.2 raised `NotImplementedError` for an N-site term. Each window is
+  anchored with `min(sites)` in `[0, N)` and may reach past the end of the cell. The
+  coupling scales the last window tensor, matching `build_hamiltonian`. A window is a
+  walk from the start channel to the finish channel; a one-site window goes straight
+  from start to finish.
+- When truncation is enabled, walks with identical prefixes share trie nodes. The edge
+  key is `(parent, site, tensor fingerprint)`. In raw mode the key names the term
+  itself, so each window keeps a linear channel chain of its own.
+- `build_ihamiltonian` gains `trunc`, forwarded to `iMPO.compact`. The default
+  `trunc=None` shares prefixes and compresses. Pass `trunc={'thresh': 0}` without
+  `'nkeep'` to skip both steps and return the raw automaton. Complex couplings and
+  tensors promote a common dtype.
+
+### Interior Compression
+
+- New `iMPO.compact(trunc=None)` compresses an upper-triangular Hamiltonian iMPO in
+  place. The helpers live in `alice.network.compaction`. A non-Hamiltonian iMPO, a
+  vacuum sector too small to hold start and finish, a non-identity corner, or a
+  nonzero lower triangle raises `ValueError`.
+- The compression unpacks `(C, A, B, D)`, left-canonicalizes `(C, A)` under the
+  normalized operator metric `⟨X, Y⟩ = Tr(X† Y) / d`, solves the right Gram Lyapunov
+  equation in square-root form, and projects `(C, A, B)` with a scale-invariant Hankel
+  SVD. Dividing by `√d` keeps a long identity or Jordan-Wigner string from overflowing
+  as `d^L`. The threshold is measured against the largest Gram factor of the cell, so
+  it is invariant under `H → αH`.
+- Default `trunc=None` uses `1e-14` in double precision, raised with machine epsilon
+  in single precision. Exact `{'thresh': 0}` without `'nkeep'` is a no-op. `'nkeep'`
+  caps the interior bond, so the total bond dimension is at most `nkeep + 2`. Helper
+  tensors take their device from the site tensors, so an iMPO stored on a GPU stays
+  there; `boundary_vectors` and `window_mpo` do the same.
+- Each Gram sweep follows a square-root factor of the change it made and stops when
+  that factor is negligible in amplitude relative to the largest Gram factor.
+  Couplings enter the Gram matrix squared, so an absolute comparison on the Gram
+  itself ended before the longer strings had arrived whenever the overall scale was
+  small or a weak tail sat next to a term of order one. Convergence tolerances scale
+  with machine epsilon; in single precision the double-precision values never
+  converged and kept every channel.
+- `_qr_positive` treats a diagonal entry below the smallest normal number of the
+  dtype as zero and keeps phase one. The previous guard was a fixed `1e-300`, which
+  rounds to zero in single precision, and complex division by a subnormal overflowed,
+  turning the phases into NaN. In `complex64` that NaN made `iMPO.compact` drop every
+  interaction channel.
+
+### The XTRG Complement
+
+- The `'1sp'` complement SVD had its modes swapped, so `_new_direction_right` returned
+  `R = S Vh` and `_new_direction_left` returned `L = U S`. The complement vectors
+  carried the singular values, which broke the isometry `local_update_1s` and the
+  subsequent canonical split assume, and made the expansion depend on the overall
+  scale of the operands. The helpers now return the isometric factors `Vh` and `U`.
+- `_noise_floor` is `_CBE_TOL` times the product of the unprojected half-contraction
+  norms, invariant under `H → αH`. Directions at or below the floor are dropped. When
+  none survive, the bond stays unexpanded and the step is a plain 1-site update. After
+  a successful expansion the environment is one `step_right_env` or `step_left_env`
+  over the stacked neighbor, keeping the cross blocks. The stack is not
+  re-orthogonalized: the next local update overwrites the center, so a small
+  kept-space component from roundoff does not accumulate.
+
+### Tests and Documentation
+
+- `tests/network/test_infinite.py` gains `TestIMPOCompact` (23 cases) covering
+  Majumdar-Ghosh compression under U(1) and SU(2), `thresh=0`, idempotence, `nkeep`,
+  `complex128`, single precision, long-range couplings up to range 8, a weak tail,
+  device placement, and rejection of malformed iMPOs. `TestQRPositive` factorizes a
+  matrix with a subnormal diagonal entry in four dtypes.
+- `tests/network/test_autoimpo.py` gains validation, construction, and compression
+  cases for `InteractionNSite`, each construction check against the finite builder.
+  Exponential hopping collapses from `[274, 274]` to `[34, 34]` at the default
+  threshold and to `[4, 4]` at `1e-6`. The Majumdar-Ghosh bond-dimension assertion
+  now expects `[8, 8]` under default compression and `[11, 11]` at `thresh=0`.
+- `tests/algorithm/vumps/test_vumps.py` gains four end-to-end runs on compressed
+  multi-site iMPOs, including two frustration-free parent Hamiltonians with exact
+  energies `-0.75` and `-1.0`, and a staggered exponential chain against its
+  two-band Bloch integral.
+- XTRG complement tests now require the complement vectors themselves to be
+  isometric, drop a floor above `‖Θ'_disc‖`, and leave a saturated bond unexpanded.
+  The scale-invariance sweep also rescales by `1e3`. The spinful XTRG tests lower
+  `taylor_order` from 8 to 6.
+- The iMPO, iNetwork, `build_ihamiltonian`, and `InteractionNSite` API pages document
+  compression and infinite-chain windows. The contributor guide lists the five
+  released algorithms and the current test layout. New `AGENTS.md` gathers the same
+  conventions for coding agents.
+
+### Statistics
+
+- **2,238 tests** across 54 test modules (up from 2,165 / 54 in v0.5.2).
+- **37 commits** since v0.5.2.
+- **20 files changed**, 3,113 insertions, 457 deletions.
+- **53 source modules** in seven subpackages: `alice.network`, `alice.physics`,
+  `alice.algorithm.dmrg`, `alice.algorithm.vumps`, `alice.algorithm.tdvp`,
+  `alice.algorithm.tgtrg`, `alice.algorithm.xtrg`.
+
+### Compatibility
+
+- **Breaking Changes:** none.
+- **Behavioral Changes:** `build_ihamiltonian` accepts `InteractionNSite`; a call
+  that passed such a term previously raised `NotImplementedError`. The three-argument
+  call now shares identical N-site prefixes and compresses the cell, so returned bond
+  dimensions can be smaller than in v0.5.2. The nearest-neighbor Heisenberg cell
+  stays at `[5, 5]`; Majumdar-Ghosh drops from `[11, 11]` to `[8, 8]`. Expectation
+  values agree with the raw automaton up to the truncation threshold. Pass
+  `trunc={'thresh': 0}` to recover the v0.5.2 automaton. `iMPO.compact` is a new
+  public method and raises `ValueError` on a non-Hamiltonian iMPO. XTRG `'1sp'`
+  expands with isometric complement vectors and leaves a bond unexpanded when
+  nothing clears the noise floor; `'1s'` and `'2s'` are unchanged, and `'1sp'`
+  numbers can differ from v0.5.2. `_qr_positive` keeps a finite phase on a
+  subnormal diagonal entry.
+- **Requirements:** Python ≥ 3.11, PyTorch ≥ 2.5, Nicole ≥ 0.4.2.
+
+---
+
 ## [0.5.2] - 2026-12-16
 
 **2β Measurements and a Custom Grid**
@@ -2146,6 +2275,7 @@ Initial stable release of Alice.
 - 64 files, ~16,000 lines of code.
 - 16 source modules in three subpackages: `alice.network`, `alice.physics`, `alice.algorithm.dmrg`.
 
+[0.5.3]: https://github.com/Ideogenesis-AI/Alice/releases/tag/v0.5.3
 [0.5.2]: https://github.com/Ideogenesis-AI/Alice/releases/tag/v0.5.2
 [0.5.1]: https://github.com/Ideogenesis-AI/Alice/releases/tag/v0.5.1
 [0.5.0]: https://github.com/Ideogenesis-AI/Alice/releases/tag/v0.5.0
