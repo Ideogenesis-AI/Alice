@@ -5009,7 +5009,7 @@
 <p>If you have never used GitHub before, don't worry: this page walks through every step from scratch.</p>
 <h2 id="ways-to-contribute">Ways to Contribute<a class="headerlink" href="#ways-to-contribute" title="Permanent link">&para;</a></h2>
 <ul>
-<li><strong>Implement a new algorithm.</strong> Each algorithm (TDVP, TgTRG, XTRG, TaSK) is an independent unit on top of the shared MPS/MPO core. If you have expertise in one of these methods, your involvement is especially valued. See <a href="#algorithm-contributions">Algorithm contributions</a> below.</li>
+<li><strong>Implement a new algorithm.</strong> Each algorithm (DMRG, VUMPS, TDVP, TgTRG, XTRG) is an independent unit on top of the shared MPS/MPO core. If you have expertise in one of these methods, your involvement is especially valued. See <a href="#algorithm-contributions">Algorithm contributions</a> below.</li>
 <li><strong>Fix a bug or improve an existing algorithm.</strong></li>
 <li><strong>Improve the documentation.</strong> Clear, accurate docs are as important as correct code.</li>
 <li><strong>Report issues and request features</strong> via <a href="https://github.com/Ideogenesis-AI/Alice/issues">GitHub Issues</a>.</li>
@@ -5089,9 +5089,8 @@
 <p>A maintainer will review your pull request and may request changes. Respond to comments, push additional commits to the same branch, and the PR will update automatically. Once approved, your contribution will be merged into <code>develop</code>.</p>
 <hr />
 <h2 id="code-style">Code Style<a class="headerlink" href="#code-style" title="Permanent link">&para;</a></h2>
-<p>Alice enforces consistent code style with <code>ruff</code>. Before pushing, run:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>ruff<span class="w"> </span>check<span class="w"> </span>src/<span class="w"> </span>tests/
-</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>ruff<span class="w"> </span>format<span class="w"> </span>src/<span class="w"> </span>tests/
+<p>Alice checks code style with <code>ruff</code>. Before pushing, run the linter and make sure your change adds no new kinds of violation:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>ruff<span class="w"> </span>check<span class="w"> </span>src/
 </span></code></pre></div>
 <p>Additional conventions:</p>
 <ul>
@@ -5117,8 +5116,8 @@
 <td><code>tests/network/</code></td>
 </tr>
 <tr>
-<td><code>alice.algorithm.dmrg</code></td>
-<td><code>tests/algorithm/</code></td>
+<td><code>alice.algorithm.&lt;name&gt;</code></td>
+<td><code>tests/algorithm/&lt;name&gt;/</code></td>
 </tr>
 <tr>
 <td><code>alice.physics</code></td>
@@ -5130,7 +5129,7 @@
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>pytest
 </span></code></pre></div>
 <p>Run a specific module:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>pytest<span class="w"> </span>tests/network/test_mps.py<span class="w"> </span>-v
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>pytest<span class="w"> </span>tests/network/test_network.py<span class="w"> </span>-v
 </span></code></pre></div>
 <p>Run only fast tests (skip slow ones):</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>pytest<span class="w"> </span>-m<span class="w"> </span><span class="s2">"not slow"</span>
@@ -5155,7 +5154,7 @@
 <li>Individual algorithms can be contributed, extended, and maintained by different people.</li>
 <li>Each contributor's work is attributed accordingly. Algorithm ownership is tracked in the source file headers and the release notes.</li>
 </ul>
-<p>If you want to implement one of the planned algorithms (TDVP, TgTRG, XTRG, TaSK) or take ownership of its maintenance, please <a href="https://github.com/Ideogenesis-AI/Alice/issues">open an issue</a> first to discuss the design and coordinate with the maintainers. Early design discussion prevents duplicate work and ensures the implementation integrates cleanly with the shared core.</p>
+<p>If you want to implement a planned algorithm (currently TaSK), propose a new one, or take ownership of the maintenance of an existing one, please <a href="https://github.com/Ideogenesis-AI/Alice/issues">open an issue</a> first to discuss the design and coordinate with the maintainers. Early design discussion prevents duplicate work and ensures the implementation integrates cleanly with the shared core.</p>
 <hr />
 <h2 id="reporting-issues">Reporting Issues<a class="headerlink" href="#reporting-issues" title="Permanent link">&para;</a></h2>
 <p>Found a bug or have a feature request? Open an issue at <a href="https://github.com/Ideogenesis-AI/Alice/issues">https://github.com/Ideogenesis-AI/Alice/issues</a>.</p>
@@ -5191,7 +5190,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="November 21, 2026 10:45:47 UTC"><span class="timeago" datetime="2026-11-21T10:45:47+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="November 21, 2026 10:45:47 UTC">2026-11-21</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="December 24, 2026 08:16:41 UTC"><span class="timeago" datetime="2026-12-24T08:16:41+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="December 24, 2026 08:16:41 UTC">2026-12-24</span>
   </span>
 
     

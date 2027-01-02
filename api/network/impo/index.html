@@ -2244,6 +2244,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label=" iMPO">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#alice.iMPO-functions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Methods:
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -4517,6 +4534,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label=" iMPO">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#alice.iMPO-functions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Methods:
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -4605,10 +4639,11 @@
 where <code>phys_in</code> (ket, axis 2) and <code>phys_out</code> (bra, axis 3) both carry
 itag <code>s{i:02d}</code> at site <em>i</em>, differentiated by opposite directions.</p>
 <p>A Hamiltonian iMPO built by <code>build_ihamiltonian</code> additionally carries
-the upper-triangular automaton structure: bond sector <code>0</code> is the "start"
-channel and the last bond sector is the "finish" channel, both acting as
-the identity on the diagonal. The environment solver relies on that
-structure, so an iMPO is never canonicalized or compressed.</p>
+the upper-triangular automaton structure: offset <code>0</code> in the vacuum sector
+is the "start" channel and offset <code>-1</code> in the vacuum sector is the
+"finish" channel, both acting as the identity on the diagonal. <code>compact</code>
+compresses the interior operator channels in place while keeping both
+boundary channels intact for <code>boundary_vectors</code>, <code>window_mpo</code>, and VUMPS.</p>
 
 
 
@@ -4720,7 +4755,96 @@ tile consistently.</p>
 
 
 
+<h3 id="alice.iMPO-functions">Methods:<a href="#alice.iMPO-functions" class="headerlink" title="Permanent link">&para;</a></h3>
 
+<div class="doc doc-object doc-function">
+
+
+<h4 id="alice.iMPO.compact" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code>            <span class="doc doc-object-name doc-function-name">compact</span>
+
+
+<a href="#alice.iMPO.compact" class="headerlink" title="Permanent link">&para;</a></h4>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">compact</span><span class="p">(</span><span class="n">trunc</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">dict</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Compress an upper-triangular Hamiltonian iMPO in place.</p>
+<p>Applies interior-only canonical compression (<code>G_b = diag(1, M_b, 1)</code>),
+reducing the interior operator channels while keeping the start channel
+(vacuum offset <code>0</code>), finish channel (vacuum offset <code>-1</code>), and diagonal
+identities untouched. Both VUMPS fixed-point equations and every finite
+cut <code>window_mpo(impo, L)</code> remain invariant up to the truncation
+threshold.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>trunc</code>
+            </td>
+            <td>
+                  <code><span title="typing.Optional">Optional</span>[<span title="dict">dict</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Truncation options forwarded to the interior Hankel SVD
+(<code>decomp(..., mode='SVD')</code>). Defaults to <code>{'thresh': 1e-14}</code> when
+<code>None</code>, raised to about <code>5e-6</code> in single precision, where <code>1e-14</code>
+would keep every channel. Pass <code>{'thresh': 0}</code> (without
+<code>'nkeep'</code>) to skip truncation. Note that <code>'nkeep'</code> caps the
+interior bond dimension, so the resulting total bond dimension is
+at most <code>nkeep + 2</code>.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="ValueError">ValueError</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If the iMPO does not carry the upper-triangular Hamiltonian
+automaton structure (missing start/finish channels in the vacuum
+sector, non-identity diagonal corners, or non-zero lower-triangular
+blocks).</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    </div>
+
+</div>
 
 
 
@@ -4729,7 +4853,7 @@ tile consistently.</p>
     </div>
 
 </div><h2 id="notes">Notes<a class="headerlink" href="#notes" title="Permanent link">&para;</a></h2>
-<p>A Hamiltonian iMPO is never canonicalized or compressed, unlike an <a href="../mpo/">MPO</a>. It carries the upper-triangular automaton structure the environment solver reads: the first bond sector is the start channel, the last is the finish channel, and both act as the identity on the diagonal. Compressing the operator would mix those channels together and leave the environment fixed point with nothing to key on.</p>
+<p>A Hamiltonian iMPO carries the upper-triangular automaton structure the environment solver reads: offset <code>0</code> in the vacuum sector is the start channel, offset <code>-1</code> is the finish channel, and both act as the identity on the diagonal. Unlike <a href="../mpo/">MPO</a>, an <code>iMPO</code> is not swept into open-boundary canonical form; instead, <code>iMPO.compact()</code> compresses only the interior operator channels via block-diagonal gauge transforms <code>diag(1, M_b, 1)</code>, leaving both boundary channels, VUMPS fixed-point equations, and finite cuts from <code>window_mpo</code> intact.</p>
 <h2 id="see-also">See Also<a class="headerlink" href="#see-also" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../inetwork/">iNetwork</a> — base class providing bond bookkeeping and <code>serialize()</code>.</li>
@@ -4760,7 +4884,7 @@ tile consistently.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="October 28, 2026 12:21:48 UTC"><span class="timeago" datetime="2026-10-28T12:21:48+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="October 28, 2026 12:21:48 UTC">2026-10-28</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="December 25, 2026 15:22:29 UTC"><span class="timeago" datetime="2026-12-25T15:22:29+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="December 25, 2026 15:22:29 UTC">2026-12-25</span>
   </span>
 
     
